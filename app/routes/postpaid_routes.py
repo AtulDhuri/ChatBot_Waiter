@@ -16,7 +16,7 @@ from app.schemas import (
     PostpaidSettleRequest,
 )
 from app.config import settings
-from app.services import payments
+from app.services import billing, payments
 from app.services import sessions as sess
 from app.services.payment_modes import is_postpaid
 
@@ -40,14 +40,18 @@ async def get_postpaid_bill(
         raise HTTPException(status_code=400, detail="There are no orders to bill.")
 
     line_items = []
-    subtotal = 0.0
-    tax = 0.0
-    total = 0.0
     for order in active:
         line_items.extend(order.get("items") or [])
-        subtotal += float(order.get("subtotal") or 0)
-        tax += float(order.get("tax") or 0)
-        total += float(order.get("total") or 0)
+
+    # Food/beverage split from the live item rows so cancelled items are
+    # excluded. The totals equal the sum of the stored order totals.
+    item_rows = await repo.get_order_items_for_orders(db, [o["id"] for o in active])
+    summary = billing.summarize(
+        [it for rows in item_rows.values() for it in rows]
+    )
+    subtotal = summary["subtotal"]
+    tax = summary["tax"]
+    total = summary["total"]
 
     payment_status = "paid" if all(
         o.get("payment_status") == "verified" for o in active
@@ -59,7 +63,10 @@ async def get_postpaid_bill(
         tax=tax,
         total=total,
         currency=active[0].get("currency") or "₹",
-        tax_rate=(tax / subtotal if subtotal else 0.0),
+        tax_rate=summary["tax_rate"],
+        food=summary["food"],
+        beverage=summary["beverage"],
+        alcohol=summary["alcohol"],
         payment_status=payment_status,
     )
 
@@ -81,7 +88,10 @@ async def pay_postpaid_bill(
     if not active:
         raise HTTPException(status_code=400, detail="There are no orders to pay.")
 
-    amount = round(sum(float(o.get("total") or 0) for o in active), 2)
+    item_rows = await repo.get_order_items_for_orders(db, [o["id"] for o in active])
+    amount = billing.summarize(
+        [it for rows in item_rows.values() for it in rows]
+    )["total"]
     vpa = (rest.get("upi_vpa") if rest else None) or settings.upi_vpa
     payee_name = (
         (rest.get("upi_name") if rest else None)

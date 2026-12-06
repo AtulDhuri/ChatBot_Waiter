@@ -153,6 +153,10 @@ class BillResponse(BaseModel):
     tax_rate: float
     tax: float
     total: float
+    # Per-type breakdown: {subtotal, tax_rate, tax, total} for each.
+    food: Dict[str, float] = {}
+    beverage: Dict[str, float] = {}
+    alcohol: Dict[str, float] = {}
     currency: str
     # Names of cart items the server refused to bill (unknown or sold out).
     # The client uses this to reconcile its local cart and inform the guest.
@@ -310,6 +314,9 @@ class PostpaidBillResponse(BaseModel):
     tax: float
     tax_rate: float = 0.0
     total: float
+    food: Dict[str, float] = {}
+    beverage: Dict[str, float] = {}
+    alcohol: Dict[str, float] = {}
     currency: str
     payment_mode: str = "postpaid"
     payment_status: str = "unpaid"
@@ -459,6 +466,10 @@ class ManagerOrder(BaseModel):
     subtotal: float
     tax: float
     total: float
+    # Per-kind breakdown {subtotal, tax_rate, tax, total}, excluding cancelled items.
+    food: Dict[str, float] = {}
+    beverage: Dict[str, float] = {}
+    alcohol: Dict[str, float] = {}
     currency: str
     status: str
     payment_status: str
@@ -534,6 +545,8 @@ class ReportResponse(BaseModel):
     tax: float
     total: float
     currency: str
+    # {food|beverage|alcohol: {subtotal, tax, total}}
+    by_category: Dict[str, Dict[str, float]] = {}
     by_status: Dict[str, int]
     top_items: List[Dict[str, Any]]
 

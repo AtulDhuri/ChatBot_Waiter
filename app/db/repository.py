@@ -428,6 +428,7 @@ async def get_price_lookup(
                 "name": r["name"],
                 "price": float(r["price"]) if r["price"] is not None else 0.0,
                 "zone_prices": zone_prices,
+                "category": r.get("category"),
                 "available": bool(r.get("available", True)),
             }
     return lookup
@@ -891,17 +892,19 @@ async def _lock_order(session: AsyncSession, order_id: Any) -> None:
     )
 
 
-def _recompute_order_total(restaurant_id: int, items: List[Dict[str, Any]]) -> tuple[float, float, float]:
-    """Recompute subtotal/tax/total from non-cancelled order items."""
-    subtotal = 0.0
-    for it in items:
-        if it.get("status") == ITEM_CANCELLED:
-            continue
-        subtotal += float(it.get("line_total") or 0)
-    subtotal = round(subtotal, 2)
-    tax = round(subtotal * 0.08, 2)
-    total = round(subtotal + tax, 2)
-    return subtotal, tax, total
+def _recompute_order_total(
+    restaurant_id: int, items: List[Dict[str, Any]]
+) -> tuple[float, float, float, Dict[str, Any]]:
+    """Recompute subtotal/tax/total from non-cancelled order items.
+
+    Each kind (food/beverage/alcohol) is taxed at its own rate (see
+    billing.summarize). Also returns the per-kind breakdown, which is stored on
+    the order so later rate changes never alter past bills.
+    """
+    from app.services.billing import KINDS, summarize
+
+    s = summarize(items)  # ignores items with status == "cancelled"
+    return s["subtotal"], s["tax"], s["total"], {k: s[k] for k in KINDS}
 
 
 async def create_order_items(
@@ -925,18 +928,20 @@ async def create_order_items(
                     INSERT INTO order_items
                         (order_id, restaurant_id, menu_item_id, name, price,
                          quantity, line_total, instructions, status,
-                         previous_status, serve_order)
+                         previous_status, serve_order, item_type)
                     VALUES
                         (:oid, :rid, :mid, :name, :price, :qty, :lt, :instr,
-                         :status, :prev, :so)
+                         :status, :prev, :so, :itype)
                     RETURNING id, order_id, restaurant_id, menu_item_id, name,
                               price, quantity, line_total, instructions, status,
                               previous_status, cancelled_at, cancelled_by,
-                              cancel_reason, created_at, updated_at, serve_order
+                              cancel_reason, created_at, updated_at, serve_order,
+                              item_type
                     """
                 ),
                 {
                     "so": idx,
+                    "itype": it.get("item_type") if it.get("item_type") in ("food", "beverage", "alcohol") else "food",
                     "oid": order_id,
                     "rid": restaurant_id,
                     "mid": it.get("menu_item_id"),
@@ -965,7 +970,8 @@ async def get_order_items(
                 SELECT id, order_id, restaurant_id, menu_item_id, name, price,
                        quantity, line_total, instructions, status,
                        previous_status, cancelled_at, cancelled_by,
-                       cancel_reason, created_at, updated_at, serve_order
+                       cancel_reason, created_at, updated_at, serve_order,
+                       item_type
                 FROM order_items
                 WHERE order_id = :oid
                 ORDER BY serve_order ASC NULLS LAST, created_at ASC, id ASC
@@ -1124,13 +1130,14 @@ async def update_item_status(
     items = await get_order_items(session, row["order_id"])
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
 
     await session.execute(
         text(
             """
             UPDATE orders
             SET status = :status, subtotal = :subtotal, tax = :tax,
+                tax_breakdown = CAST(:breakdown AS JSONB),
                 total = :total, updated_at = now()
             WHERE id = :oid
             """
@@ -1140,6 +1147,7 @@ async def update_item_status(
             "subtotal": subtotal,
             "tax": tax,
             "total": total,
+            "breakdown": json.dumps(breakdown),
             "oid": row["order_id"],
         },
     )
@@ -1270,13 +1278,14 @@ async def cancel_item(
     items = await get_order_items(session, row["order_id"])
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
 
     await session.execute(
         text(
             """
             UPDATE orders
             SET status = :status, subtotal = :subtotal, tax = :tax,
+                tax_breakdown = CAST(:breakdown AS JSONB),
                 total = :total, updated_at = now()
             WHERE id = :oid
             """
@@ -1286,6 +1295,7 @@ async def cancel_item(
             "subtotal": subtotal,
             "tax": tax,
             "total": total,
+            "breakdown": json.dumps(breakdown),
             "oid": row["order_id"],
         },
     )
@@ -1386,13 +1396,14 @@ async def reduce_item_quantity(
     items = await get_order_items(session, row["order_id"])
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
 
     await session.execute(
         text(
             """
             UPDATE orders
             SET status = :status, subtotal = :subtotal, tax = :tax,
+                tax_breakdown = CAST(:breakdown AS JSONB),
                 total = :total, updated_at = now()
             WHERE id = :oid
             """
@@ -1402,6 +1413,7 @@ async def reduce_item_quantity(
             "subtotal": subtotal,
             "tax": tax,
             "total": total,
+            "breakdown": json.dumps(breakdown),
             "oid": row["order_id"],
         },
     )
@@ -1570,6 +1582,7 @@ async def create_order(
     zone: Optional[str] = None,
     session_id: Optional[str] = None,
     device_id: Optional[str] = None,
+    tax_breakdown: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     order_no = await _next_order_no(session, restaurant_id)
     row = (
@@ -1579,11 +1592,13 @@ async def create_order(
                 INSERT INTO orders
                     (restaurant_id, order_no, order_type, table_number,
                      customer_name, zone, session_id, device_id, items,
-                     subtotal, tax, total, currency, status, payment_status)
+                     subtotal, tax, total, currency, status, payment_status,
+                     tax_breakdown)
                 VALUES
                     (:rid, :no, :otype, :table, :cname, :zone, :sid, :did,
                      CAST(:items AS JSONB),
-                     :subtotal, :tax, :total, :currency, 'new', :pay)
+                     :subtotal, :tax, :total, :currency, 'new', :pay,
+                     CAST(:breakdown AS JSONB))
                 RETURNING id, order_no, order_type, customer_name, zone, status,
                           payment_status, created_at
                 """
@@ -1603,6 +1618,7 @@ async def create_order(
                 "total": total,
                 "currency": currency,
                 "pay": payment_status,
+                "breakdown": json.dumps(tax_breakdown) if tax_breakdown else None,
             },
         )
     ).mappings().first()
@@ -1723,7 +1739,7 @@ async def list_manager_orders(
                 f"""
                 SELECT id, order_no, session_id, order_type, table_number, customer_name,
                        zone, items, subtotal, tax, total, currency, status,
-                       payment_status, created_at
+                       payment_status, created_at, tax_breakdown
                 FROM orders
                 WHERE {where}
                 ORDER BY created_at DESC
@@ -1749,6 +1765,7 @@ async def list_manager_orders(
                     "status": it["status"],
                     "id": it["id"],
                     "serve_order": it.get("serve_order"),
+                    "item_type": it.get("item_type") or "food",
                 }
                 for it in lifecycle_items
             ]
@@ -1918,6 +1935,46 @@ async def session_orders_all_served(
     return (row["open_count"] or 0) == 0
 
 
+def _category_sql(alias: str = "", only: str = "") -> str:
+    """SELECT-list fragment summing subtotal and tax per kind from the stored
+    ``tax_breakdown``. Orders without one (placed before the split existed)
+    count entirely as food, using their stored subtotal/tax, so the category
+    figures always add up to the order totals. ``only`` is an optional SQL
+    condition applied to every sum (e.g. "o.status = 'served'")."""
+    from app.services.billing import KINDS
+
+    a = f"{alias}." if alias else ""
+    flt = f" FILTER (WHERE {only})" if only else ""
+    parts = []
+    for kind in KINDS:
+        for field in ("subtotal", "tax"):
+            if kind == "food":
+                legacy = f"{a}{field}"
+            else:
+                legacy = "0"
+            parts.append(
+                f"COALESCE(sum(CASE WHEN {a}tax_breakdown IS NULL THEN {legacy} "
+                f"ELSE COALESCE(({a}tax_breakdown->'{kind}'->>'{field}')::numeric, 0) "
+                f"END){flt}, 0) AS {kind}_{field}"
+            )
+    return ",\n               ".join(parts)
+
+
+def _category_dict(row: Any) -> Dict[str, Dict[str, float]]:
+    from app.services.billing import KINDS
+
+    out: Dict[str, Dict[str, float]] = {}
+    for kind in KINDS:
+        sub = float(row[f"{kind}_subtotal"] or 0)
+        tax = float(row[f"{kind}_tax"] or 0)
+        out[kind] = {
+            "subtotal": round(sub, 2),
+            "tax": round(tax, 2),
+            "total": round(sub + tax, 2),
+        }
+    return out
+
+
 async def sales_report(
     session: AsyncSession,
     restaurant_id: int,
@@ -1947,7 +2004,8 @@ async def sales_report(
                 SELECT count(*) AS order_count,
                        COALESCE(sum(subtotal), 0) AS subtotal,
                        COALESCE(sum(tax), 0) AS tax,
-                       COALESCE(sum(total), 0) AS total
+                       COALESCE(sum(total), 0) AS total,
+                       {_category_sql()}
                 FROM orders WHERE {where}
                 """
             ),
@@ -1990,6 +2048,7 @@ async def sales_report(
         "subtotal": float(totals["subtotal"]),
         "tax": float(totals["tax"]),
         "total": float(totals["total"]),
+        "by_category": _category_dict(totals),
         "by_status": {r["status"]: int(r["n"]) for r in status_rows},
         "top_items": [
             {
@@ -2035,7 +2094,8 @@ async def analytics_dashboard(
                count(*) FILTER (WHERE o.status <> 'cancelled' AND o.order_type = 'takeaway') AS takeaway_orders,
                count(*) FILTER (WHERE o.status = 'cancelled') AS cancelled,
                COALESCE(sum(o.total) FILTER (WHERE o.status = 'served'), 0) AS revenue,
-               COALESCE(sum(o.tax) FILTER (WHERE o.status = 'served'), 0) AS tax
+               COALESCE(sum(o.tax) FILTER (WHERE o.status = 'served'), 0) AS tax,
+               {_category_sql("o", "o.status = 'served'")}
         FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
         WHERE {where}
     """), params)).mappings().first()
@@ -2111,6 +2171,7 @@ async def analytics_dashboard(
         "takeaway_orders": int(totals["takeaway_orders"] or 0),
         "cancelled_orders": int(totals["cancelled"] or 0),
         "tax": float(totals["tax"] or 0),
+        "by_category": _category_dict(totals),
         "active_tables": int(active),
         "total_staff": settings.staff_count,
         "by_status": {r["status"]: int(r["n"]) for r in status_rows},
@@ -2142,7 +2203,7 @@ async def get_order_items_for_orders(
         SELECT id, order_id, restaurant_id, menu_item_id, name, price,
                quantity, line_total, instructions, status,
                previous_status, cancelled_at, cancelled_by,
-               cancel_reason, created_at, updated_at, serve_order
+               cancel_reason, created_at, updated_at, serve_order, item_type
         FROM order_items
         WHERE order_id IN ({", ".join(placeholders)})
         ORDER BY serve_order ASC NULLS LAST, created_at ASC, id ASC
@@ -2152,3 +2213,4 @@ async def get_order_items_for_orders(
     for row in rows:
         grouped.setdefault(row["order_id"], []).append(dict(row))
     return grouped
+

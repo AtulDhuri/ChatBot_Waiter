@@ -50,6 +50,15 @@
       <article class="card"><div class="card-head"><div><h2>Order status</h2><div class="card-note">All orders in selected period</div></div></div><div class="donut-wrap" id="statusChart"></div></article>
       <article class="card"><div class="card-head"><div><h2>Top selling items</h2><div class="card-note">Completed orders · quantity sold</div></div></div><div class="hbars" id="itemsChart"></div></article>
       <article class="card wide" id="outletCard" hidden><div class="card-head"><div><h2>Revenue by outlet</h2><div class="card-note">Compare sales across your outlets</div></div></div><div id="outletsChart"></div></article>
+      <article class="card wide table-card" id="categoryCard">
+        <div class="table-head"><div><h2>Sales by category</h2><div class="card-note">Completed orders · each category is taxed at its own rate</div></div></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Category</th><th class="num">Subtotal</th><th class="num">Tax</th><th class="num">Total</th></tr></thead>
+            <tbody id="categoryRows"></tbody>
+          </table>
+        </div>
+      </article>
       <article class="card wide table-card">
         <div class="table-head">
           <div><h2>Sales summary</h2><div class="card-note">Daily performance</div></div>

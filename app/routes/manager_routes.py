@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,7 +32,7 @@ from app.schemas import (
     TableZone,
     MenuAvailabilityUpdate,
 )
-from app.services import security
+from app.services import billing, security
 
 router = APIRouter(prefix="/manager", tags=["manager"])
 
@@ -110,8 +111,27 @@ async def _resolve_restaurant(db: AsyncSession, slug: str, principal: Dict[str, 
     return rest
 
 
+def _order_split(r: dict) -> Dict[str, Any]:
+    """Per-kind breakdown for an order: the one stored when it was placed or
+    last edited (so rate changes never alter past bills), else recomputed
+    from its items for orders that predate the stored breakdown."""
+    stored = r.get("tax_breakdown")
+    if isinstance(stored, str):
+        try:
+            stored = json.loads(stored)
+        except ValueError:
+            stored = None
+    if isinstance(stored, dict) and all(k in stored for k in billing.KINDS):
+        return stored
+    return billing.summarize(r["items"] or [])
+
+
 def _to_manager_order(r: dict) -> ManagerOrder:
+    split = _order_split(r)
     return ManagerOrder(
+        food=split["food"],
+        beverage=split["beverage"],
+        alcohol=split["alcohol"],
         id=r["id"],
         order_no=r["order_no"],
         session_id=r.get("session_id"),
@@ -201,12 +221,20 @@ async def manager_orders_csv(
             "Order No", "Created", "Type", "Table", "Zone", "Customer",
             "Status", "Payment", "Item", "Qty", "Unit Price", "Line Total",
             "Instructions", "Order Subtotal", "Order Tax", "Order Total",
-            "Currency",
+            "Currency", "Item Type",
+            "Food Subtotal", "Food Tax", "Beverage Subtotal", "Beverage Tax",
+            "Alcohol Subtotal", "Alcohol Tax",
         ]
     )
     for r in rows:
         items = r.get("items") or []
         created = _iso(r["created_at"])
+        split = _order_split(r)
+        split_cols = [
+            f'{float((split.get(k) or {}).get(f, 0)):.2f}'
+            for k in billing.KINDS
+            for f in ("subtotal", "tax")
+        ]
         if not items:
             w.writerow(
                 [
@@ -214,8 +242,8 @@ async def manager_orders_csv(
                     r["table_number"], r.get("zone") or "", r.get("customer_name") or "",
                     r["status"], r["payment_status"], "", "", "", "", "",
                     f'{float(r["subtotal"]):.2f}', f'{float(r["tax"]):.2f}',
-                    f'{float(r["total"]):.2f}', r["currency"] or "",
-                ]
+                    f'{float(r["total"]):.2f}', r["currency"] or "", "",
+                ] + split_cols
             )
             continue
         for it in items:
@@ -229,7 +257,8 @@ async def manager_orders_csv(
                     it.get("instructions", ""),
                     f'{float(r["subtotal"]):.2f}', f'{float(r["tax"]):.2f}',
                     f'{float(r["total"]):.2f}', r["currency"] or "",
-                ]
+                    it.get("item_type") or "food",
+                ] + split_cols
             )
 
     buf.seek(0)

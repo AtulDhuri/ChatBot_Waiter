@@ -154,6 +154,7 @@ async def place_order(
         zone=row.get("zone"),
         session_id=row["id"],
         device_id=row.get("device_id"),
+        tax_breakdown={k: bill[k] for k in billing.KINDS},
     )
     await repo.update_cart(db, _sid(body.session_id), [])
 

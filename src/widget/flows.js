@@ -759,37 +759,79 @@ export function showPayment() {
 }
 
 // Build the inner HTML of a bill card from a server bill payload.
+function billLineRow(li) {
+  return (
+    "<tr><td>" +
+    li.quantity +
+    "× " +
+    li.name +
+    "</td><td class='r'>" +
+    money(li.line_total) +
+    "</td></tr>"
+  );
+}
+
+function billPct(rate) {
+  return rate ? Math.round(rate * 10000) / 100 + "%" : "exempt";
+}
+
 function billHtml(bill) {
-  var rows = bill.line_items
-    .map(function (li) {
-      return (
-        "<tr><td>" +
-        li.quantity +
-        "× " +
-        li.name +
-        "</td><td class='r'>" +
-        money(li.line_total) +
-        "</td></tr>"
-      );
-    })
-    .join("");
+  var body = "";
+  var closing = "Total";
+  if (bill.food && bill.beverage) {
+    // Per category: items, then its subtotal and tax (food tax shows CGST/SGST).
+    closing = "Grand Total";
+    [
+      ["food", "Food"],
+      ["beverage", "Beverages"],
+      ["alcohol", "Alcohol"],
+    ].forEach(function (g) {
+      var sec = bill[g[0]];
+      if (!sec) return;
+      var items = bill.line_items.filter(function (li) {
+        var t = li.item_type === "beverage" || li.item_type === "alcohol" ? li.item_type : "food";
+        return t === g[0];
+      });
+      if (!items.length) return;
+      body +=
+        "<tr><td colspan='2'><b>" + g[1] + "</b></td></tr>" +
+        items.map(billLineRow).join("") +
+        "<tr><td><b>" + g[1] + " Subtotal</b></td><td class='r'><b>" +
+        money(sec.subtotal) +
+        "</b></td></tr>" +
+        "<tr><td><b>" + g[1] + " Tax (" + billPct(sec.tax_rate) + ")</b></td><td class='r'><b>" +
+        money(sec.tax) +
+        "</b></td></tr>";
+      if (sec.cgst != null && sec.tax_rate) {
+        body +=
+          "<tr><td style='padding-left:12px;opacity:.8'>CGST (" + billPct(sec.cgst_rate) + ")</td><td class='r' style='opacity:.8'>" +
+          money(sec.cgst) +
+          "</td></tr>" +
+          "<tr><td style='padding-left:12px;opacity:.8'>SGST (" + billPct(sec.sgst_rate) + ")</td><td class='r' style='opacity:.8'>" +
+          money(sec.sgst) +
+          "</td></tr>";
+      }
+    });
+  } else {
+    body =
+      bill.line_items.map(billLineRow).join("") +
+      "<tr><td>Subtotal</td><td class='r'>" +
+      money(bill.subtotal) +
+      "</td></tr>" +
+      "<tr><td>Tax (" +
+      Math.round(bill.tax_rate * 100) +
+      "%)</td><td class='r'>" +
+      money(bill.tax) +
+      "</td></tr>";
+  }
   return (
     "<div class='wa-bill'><table>" +
-    rows +
-    "<tr><td>Subtotal</td><td class='r'>" +
-    money(bill.subtotal) +
-    "</td></tr>" +
-    "<tr><td>Tax (" +
-    Math.round(bill.tax_rate * 100) +
-    "%)</td><td class='r'>" +
-    money(bill.tax) +
-    "</td></tr>" +
-    "<tr class='tot'><td>Total</td><td class='r'>" +
+    body +
+    "<tr class='tot'><td>" + closing + "</td><td class='r'>" +
     money(bill.total) +
     "</td></tr></table></div>"
   );
 }
-
 export function showBill() {
   if (state.paymentMode === "postpaid") {
     return fetchPostpaidBill()

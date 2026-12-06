@@ -65,6 +65,11 @@ async def report_csv(
     w.writerow(["Tax", f"{data['tax']:.2f}"])
     w.writerow(["Total", f"{data['total']:.2f}"])
     w.writerow([])
+    w.writerow(["Category", "Subtotal", "Tax", "Total"])
+    for kind, label in (("food", "Food"), ("beverage", "Beverages"), ("alcohol", "Alcohol")):
+        c = data["by_category"][kind]
+        w.writerow([label, f"{c['subtotal']:.2f}", f"{c['tax']:.2f}", f"{c['total']:.2f}"])
+    w.writerow([])
     w.writerow(["Top items", "Qty", "Revenue"])
     for it in data["top_items"]:
         w.writerow([it["name"], it["quantity"], f"{it['revenue']:.2f}"])

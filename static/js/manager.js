@@ -65,6 +65,63 @@
   function money(cur, n) { return esc(cur) + Number(n || 0).toFixed(2); }
   function num(n)         { return Number(n || 0).toFixed(2); }
 
+  // Food / Beverages / Alcohol are billed and taxed separately.
+  var KINDS = [['food', 'Food'], ['beverage', 'Beverages'], ['alcohol', 'Alcohol']];
+
+  function kindOf(it) {
+    return it && (it.item_type === 'beverage' || it.item_type === 'alcohol') ? it.item_type : 'food';
+  }
+
+  function pct(rate) {
+    return Number(rate) ? (Math.round(Number(rate) * 10000) / 100) + '%' : 'exempt';
+  }
+
+  // True when the per-category split exists and adds up to the order's stored
+  // subtotal and tax. Orders that predate the split fail this check, so
+  // callers fall back to the single subtotal / tax lines.
+  function splitUsable(b) {
+    var sub = 0, tax = 0, any = false;
+    KINDS.forEach(function (k) {
+      var s = b[k[0]];
+      if (!s || !(Number(s.subtotal) > 0)) return;
+      any = true;
+      sub += Number(s.subtotal); tax += Number(s.tax || 0);
+    });
+    return any && Math.abs(sub - Number(b.subtotal || 0)) <= 0.02 && Math.abs(tax - Number(b.tax || 0)) <= 0.02;
+  }
+
+  // Rows closing one category: Subtotal, Tax, and for food the CGST / SGST
+  // breakup. [{label, amount, sub}] where sub marks an indented breakup row.
+  function kindRows(b, key, label) {
+    var s = b[key];
+    var rows = [
+      { label: label + ' Subtotal', amount: s.subtotal },
+      { label: label + ' Tax (' + pct(s.tax_rate) + ')', amount: s.tax },
+    ];
+    if (Number(s.tax_rate)) {
+      if (s.cgst != null) {
+        rows.push({ label: 'CGST (' + pct(s.cgst_rate) + ')', amount: s.cgst, sub: true });
+        rows.push({ label: 'SGST (' + pct(s.sgst_rate) + ')', amount: s.sgst, sub: true });
+      } else if (key === 'food') {
+        // Stored before the breakup existed: split the tax in half.
+        var c = Math.round(Number(s.tax) * 100 / 2) / 100;
+        rows.push({ label: 'CGST (' + pct(s.tax_rate / 2) + ')', amount: c, sub: true });
+        rows.push({ label: 'SGST (' + pct(s.tax_rate / 2) + ')', amount: Math.round((Number(s.tax) - c) * 100) / 100, sub: true });
+      }
+    }
+    return rows;
+  }
+
+  // Categories that have items, in bill order: [{key, label, items, rows}].
+  function billGroups(b, items) {
+    var out = [];
+    KINDS.forEach(function (k) {
+      var group = (items || []).filter(function (it) { return kindOf(it) === k[0]; });
+      if (group.length && b[k[0]]) out.push({ key: k[0], label: k[1], items: group, rows: kindRows(b, k[0], k[1]) });
+    });
+    return out;
+  }
+
   function query() {
     var p  = new URLSearchParams();
     p.set('restaurant', restaurant());
@@ -155,6 +212,32 @@
       return "<div class='line" + (cancelled ? ' cancelled' : '') + "'><span class='nm'>" + seq + esc(it.quantity) + '\xD7 ' + esc(it.name) +
         " " + status + "</span><span class='amt'>" + money(cur, it.line_total) + '</span></div>' + note;
     }).join('');
+  }
+
+  // Items and totals for an order card. With the split: each category lists
+  // its items, then its subtotal and tax, and the card ends with Grand Total.
+  function cardBody(o, cur) {
+    if (!splitUsable(o)) {
+      return {
+        items: itemsBlock(o.items, cur),
+        totals: "<div class='row'><span>Subtotal</span><span>" + money(cur, o.subtotal) + '</span></div>' +
+          (Number(o.tax) ? "<div class='row'><span>Tax</span><span>" + money(cur, o.tax) + '</span></div>' : '') +
+          "<div class='row grand'><span>Total</span><span>" + money(cur, o.total) + '</span></div>',
+      };
+    }
+    var items = billGroups(o, o.items).map(function (g) {
+      return "<div class='line'><span class='nm'><b>" + esc(g.label) + '</b></span></div>' +
+        itemsBlock(g.items, cur) +
+        g.rows.map(function (r) {
+          var style = r.sub ? " style='padding-left:14px;opacity:.8'" : '';
+          return "<div class='line'><span class='nm'" + style + '>' + (r.sub ? esc(r.label) : '<b>' + esc(r.label) + '</b>') +
+            "</span><span class='amt'" + (r.sub ? " style='opacity:.8'" : '') + '>' + (r.sub ? '' : '<b>') + money(cur, r.amount) + (r.sub ? '' : '</b>') + '</span></div>';
+        }).join('');
+    }).join('');
+    return {
+      items: items,
+      totals: "<div class='row grand'><span>Grand Total</span><span>" + money(cur, o.total) + '</span></div>',
+    };
   }
 
   function renderSummary(orders) {
@@ -255,10 +338,34 @@
           quantity: item.quantity,
           price: item.price,
           line_total: item.line_total,
+          item_type: item.item_type,
+          status: item.status,
         });
       });
     });
+    // Sum each kind across the orders (the rate is the same for all of them).
+    var kinds = {};
+    KINDS.forEach(function (k) {
+      var agg = { subtotal: 0, tax_rate: 0, tax: 0, total: 0 };
+      active.forEach(function (o) {
+        var s = o[k[0]];
+        if (!s) return;
+        agg.subtotal += Number(s.subtotal || 0);
+        agg.tax += Number(s.tax || 0);
+        agg.total += Number(s.total || 0);
+        if (Number(s.tax_rate)) agg.tax_rate = Number(s.tax_rate);
+        if (s.cgst != null) {
+          // CGST/SGST breakup: add up the orders' own figures so they match.
+          agg.cgst = (agg.cgst || 0) + Number(s.cgst);
+          agg.sgst = (agg.sgst || 0) + Number(s.sgst || 0);
+          agg.cgst_rate = Number(s.cgst_rate);
+          agg.sgst_rate = Number(s.sgst_rate);
+        }
+      });
+      kinds[k[0]] = agg;
+    });
     return {
+      food: kinds.food, beverage: kinds.beverage, alcohol: kinds.alcohol,
       order_no: active.map(function (o) { return o.order_no; }).join(', '),
       order_type: first.order_type,
       table_number: first.table_number,
@@ -360,6 +467,7 @@
           '</span>';
       }
 
+      var body = cardBody(o, cur);
       var card = document.createElement('div');
       card.className = 'bill';
       card.innerHTML =
@@ -377,12 +485,8 @@
             '</span>' +
           '</div>' +
         '</div>' +
-        "<div class='items'>"   + itemsBlock(o.items, cur) + '</div>' +
-        "<div class='totals'>" +
-          "<div class='row'><span>Subtotal</span><span>" + money(cur, o.subtotal) + '</span></div>' +
-          (Number(o.tax) ? "<div class='row'><span>Tax</span><span>" + money(cur, o.tax) + '</span></div>' : '') +
-          "<div class='row grand'><span>Total</span><span>" + money(cur, o.total) + '</span></div>' +
-        '</div>' +
+        "<div class='items'>"   + body.items + '</div>' +
+        "<div class='totals'>" + body.totals + '</div>' +
         "<div class='bill-actions'>" +
           "<button class='print' data-id='" + esc(o.id) + "'>\uD83D\uDDB8 Print receipt</button>" +
           (o.payment_status !== 'verified'
@@ -526,12 +630,31 @@
       (cfg.fssai    ? "<div class='r-small'>FSSAI No. " + esc(cfg.fssai) + '</div>' : '') +
       (cfg.phone    ? "<div class='r-small'>Tel. "      + esc(cfg.phone) + '</div>' : '') +
       '</div>';
-    var items = (o.items || []).map(function (it) {
+    var split = splitUsable(o);
+    var liveItems = (o.items || []).filter(function (it) { return it.status !== 'cancelled'; });
+    function itemRow(it) {
       var q  = Number(it.quantity  || 0);
       var lt = Number(it.line_total != null ? it.line_total : (Number(it.price || 0) * q));
       var rt = Number(it.price     != null ? it.price      : (q ? lt / q : 0));
       return '<tr><td>' + esc(it.name) + "</td><td class='n'>" + q + "</td><td class='n'>" + num(rt) + "</td><td class='n'>" + num(lt) + '</td></tr>';
-    }).join('');
+    }
+    // Per category: heading, items, then its subtotal and tax (food: with the
+    // CGST / SGST breakup). Orders without a usable split keep the old layout.
+    var items = split
+      ? billGroups(o, liveItems).map(function (g) {
+          return "<tr><td colspan='4'><b>" + esc(g.label) + '</b></td></tr>' +
+            g.items.map(itemRow).join('') +
+            g.rows.map(function (r) {
+              return "<tr><td colspan='3'" + (r.sub ? " style='padding-left:10px'" : '') + '>' + (r.sub ? '' : '<b>') + esc(r.label) + (r.sub ? '' : '</b>') +
+                "</td><td class='n'>" + num(r.amount) + '</td></tr>';
+            }).join('');
+        }).join('')
+      : (o.items || []).map(itemRow).join('');
+    var totalsHtml = split
+      ? ''
+      : "<div class='r-row'><span></span><span>Sub Total: " + num(o.subtotal) + '</span></div>' +
+        (Number(o.tax) ? "<div class='r-row'><span></span><span>Tax: " + num(o.tax) + '</span></div>' : '') +
+        "<div class='r-row'><span></span><span>Food Total: " + num(o.total) + '</span></div>';
     var who = o.order_type === 'takeaway'
       ? ('Takeaway' + (o.customer_name ? ' \xB7 ' + esc(o.customer_name) : ''))
       : ('Tbl: ' + esc(o.table_number));
@@ -544,11 +667,9 @@
       "<table><thead><tr><th>Name Of Item</th><th class='n'>Qty</th><th class='n'>Rate</th><th class='n'>Amount</th></tr></thead>" +
       '<tbody>' + items + '</tbody></table>' +
       "<hr class='r-sep'/>" +
-      "<div class='r-row'><span></span><span>Sub Total: " + num(o.subtotal) + '</span></div>' +
-      (Number(o.tax) ? "<div class='r-row'><span></span><span>Tax: " + num(o.tax) + '</span></div>' : '') +
-      "<div class='r-row'><span></span><span>Food Total: " + num(o.total) + '</span></div>' +
+      totalsHtml +
       "<hr class='r-sep'/>" +
-      "<div class='r-total'>TOTAL =&gt; RS. " + num(o.total) + '</div>' +
+      "<div class='r-total'>" + (split ? 'GRAND TOTAL' : 'TOTAL') + " =&gt; RS. " + num(o.total) + '</div>' +
       (cfg.gstin ? "<div class='r-small'>GSTIN: " + esc(cfg.gstin) + '</div>' : '') +
       "<div class='r-center' style='margin-top:6px'>***** " + esc(cfg.footer || 'Thank You') + ' *****</div>';
     window.print();

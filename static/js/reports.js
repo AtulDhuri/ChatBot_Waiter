@@ -122,6 +122,19 @@
     document.getElementById('next').disabled = state.page === pages;
   }
 
+  // Completed-order sales split by Food / Beverages / Alcohol (tax is separate per kind).
+  function renderCategories(cat) {
+    var kinds = [['food', 'Food'], ['beverage', 'Beverages'], ['alcohol', 'Alcohol']];
+    var sub = 0, tax = 0, tot = 0;
+    var rows = kinds.map(function (k) {
+      var c = (cat && cat[k[0]]) || { subtotal: 0, tax: 0, total: 0 };
+      sub += Number(c.subtotal); tax += Number(c.tax); tot += Number(c.total);
+      return '<tr><td>' + k[1] + "</td><td class='num'>" + money(c.subtotal) + "</td><td class='num'>" + money(c.tax) + "</td><td class='num'>" + money(c.total) + '</td></tr>';
+    });
+    rows.push('<tr><td><b>Total</b></td><td class="num"><b>' + money(sub) + '</b></td><td class="num"><b>' + money(tax) + '</b></td><td class="num"><b>' + money(tot) + '</b></td></tr>');
+    document.getElementById('categoryRows').innerHTML = rows.join('');
+  }
+
   function showData(d) {
     state.data = d; state.rows = d.summary || [];
     var completed = d.completed_orders || 0;
@@ -138,6 +151,7 @@
     renderStatus(d.by_status || {});
     renderItems(d.top_items || []);
     renderOutlets(d.outlets || []);
+    renderCategories(d.by_category);
     state.page = 1; renderTable();
   }
 

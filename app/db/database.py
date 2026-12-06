@@ -1,6 +1,7 @@
 """Async SQLAlchemy engine, session factory, and schema bootstrap."""
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 from typing import AsyncIterator
@@ -433,6 +434,11 @@ _SCHEMA_STATEMENTS = [
     "ALTER TABLE order_items ADD COLUMN IF NOT EXISTS cancel_reason TEXT;",
     # Customer-chosen serving sequence (1 = serve first). NULL on legacy rows.
     "ALTER TABLE order_items ADD COLUMN IF NOT EXISTS serve_order INTEGER;",
+    # 'food' or 'beverage': each is taxed at its own rate. Legacy rows = food.
+    "ALTER TABLE order_items ADD COLUMN IF NOT EXISTS item_type TEXT NOT NULL DEFAULT 'food';",
+    # Per-kind {subtotal, tax_rate, tax, total} frozen on the order so past bills
+    # keep the rates that applied. NULL on orders placed before this existed.
+    "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_breakdown JSONB;",
     "ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_status_check;",
     "ALTER TABLE order_items ADD CONSTRAINT order_items_status_check CHECK (status IN ('pending', 'accepted', 'preparing', 'ready', 'served', 'cancelled'));",
     "CREATE INDEX IF NOT EXISTS order_items_order_idx ON order_items(order_id);",
@@ -587,19 +593,60 @@ async def init_db() -> None:
     some DDL contains literal braces (e.g. ``'{}'::jsonb`` defaults) that
     ``str.format`` would otherwise try to interpret as replacement fields.
     """
-    async with engine.begin() as conn:
-        for index, stmt in enumerate(_SCHEMA_STATEMENTS, start=1):
-            sql = (
-                stmt.format(dim=settings.embedding_dim)
-                if "{dim}" in stmt
-                else stmt
-            )
-            try:
-                await conn.execute(text(sql))
-            except Exception:
-                preview = " ".join(sql.split())[:240]
-                logger.exception("Schema bootstrap failed at statement %d: %s", index, preview)
-                raise
+    # Several processes can start at once (multiple workers, or a new deploy
+    # overlapping the old instance). Running the DDL concurrently can deadlock
+    # (each holds a table lock the other needs), so:
+    #   1. a transaction-level advisory lock lets only one process migrate at
+    #      a time (the others wait, then find every statement already applied);
+    #   2. a deadlock / lock timeout against ordinary traffic is retried, which
+    #      is safe because every statement is idempotent and the whole run is
+    #      one transaction that rolls back on failure.
+    attempts = 5
+    for attempt in range(1, attempts + 1):
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("SET LOCAL lock_timeout = '30s'"))
+                await conn.execute(
+                    text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK_KEY}
+                )
+                await _run_schema_statements(conn)
+            return
+        except Exception as exc:
+            if attempt < attempts and _is_lock_conflict(exc):
+                delay = attempt * 2
+                logger.warning(
+                    "Schema bootstrap hit a lock conflict (attempt %d/%d); retrying in %ds.",
+                    attempt, attempts, delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            raise
+
+
+# Arbitrary constant shared by every instance of this app.
+_MIGRATION_LOCK_KEY = 7_426_190_331
+
+
+def _is_lock_conflict(exc: BaseException) -> bool:
+    msg = str(exc).lower()
+    return "deadlock detected" in msg or "lock timeout" in msg or "could not obtain lock" in msg
+
+
+async def _run_schema_statements(conn) -> None:
+    for index, stmt in enumerate(_SCHEMA_STATEMENTS, start=1):
+        sql = (
+            stmt.format(dim=settings.embedding_dim)
+            if "{dim}" in stmt
+            else stmt
+        )
+        try:
+            await conn.execute(text(sql))
+        except Exception as exc:
+            if _is_lock_conflict(exc):
+                raise  # init_db retries; don't log it as a schema error
+            preview = " ".join(sql.split())[:240]
+            logger.exception("Schema bootstrap failed at statement %d: %s", index, preview)
+            raise
 
 
 async def dispose_db() -> None:

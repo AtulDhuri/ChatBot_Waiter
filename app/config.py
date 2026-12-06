@@ -1,8 +1,11 @@
 """Application configuration loaded from environment variables."""
 from functools import lru_cache
-from typing import List
+from typing import Dict, List
 from urllib.parse import urlparse
+import os
 import re
+
+from dotenv import dotenv_values
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +22,23 @@ _WEAK_SECRETS = {
     "test",
 }
 _MIN_SECRET_LEN = 16
+
+
+def _env(key: str, default):
+    """Environment variable, falling back to .env, then ``default``."""
+    raw = os.environ.get(key)
+    if raw is None:
+        raw = _dotenv_values().get(key)
+    return default if raw is None else raw
+
+
+@lru_cache
+def _dotenv_values() -> Dict[str, str]:
+    """Raw .env entries (pydantic ignores keys that aren't declared fields)."""
+    merged: Dict[str, str] = {}
+    for name in (".env", ".ENV"):
+        merged.update({k: v for k, v in dotenv_values(name).items() if v is not None})
+    return merged
 
 
 class Settings(BaseSettings):
@@ -53,6 +73,12 @@ class Settings(BaseSettings):
     restaurant_name: str = "Demo Bistro"
     staff_count: int = Field(default=0, ge=0, validation_alias="STAFF_COUNT")
     currency: str = "$"
+
+    # Tax is applied separately to the food, beverage and alcohol parts of a
+    # bill. TAX_STATE picks the state prefix; rates are read from env vars
+    # named <STATE>_<KIND> in percent, e.g. MH_FOOD=5, MH_BEVERAGE=18,
+    # MH_ALCOHOL=<rate>. (Temporary: to be replaced by tax tables.)
+    tax_state: str = Field(default="MH", validation_alias="TAX_STATE")
 
     # Deployment environment. "production" turns on fail-fast security checks:
     # a weak/default SESSION_SECRET or a blank/weak STAFF_TOKEN will refuse to
@@ -126,6 +152,37 @@ class Settings(BaseSettings):
         elif v.startswith("postgresql://"):
             v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
         return v
+
+    def tax_rate(self, kind: str) -> float:
+        """Tax rate as a fraction for ``kind`` (food/beverage/alcohol).
+
+        Returns 0 when ``TAX_EXEMPT`` is true or ``kind`` is listed in
+        ``TAX_EXEMPT_KINDS`` (comma separated). Otherwise reads
+        ``<TAX_STATE>_<KIND>`` (percent) from the environment or .env.
+        Unset or invalid values fall back to: food 5%, beverage 18%, and
+        alcohol = the beverage rate.
+        """
+        if _env("TAX_EXEMPT", "").strip().lower() in ("1", "true", "yes", "on"):
+            return 0.0
+        exempt_kinds = {
+            k.strip().lower()
+            for k in _env("TAX_EXEMPT_KINDS", "").split(",")
+            if k.strip()
+        }
+        if kind.lower() in exempt_kinds:
+            return 0.0
+        key = f"{self.tax_state.strip().upper()}_{kind.upper()}"
+        raw = _env(key, None)
+        if raw is not None and str(raw).strip() != "":
+            try:
+                pct = float(str(raw).strip().rstrip("%"))
+                if 0 <= pct <= 100:
+                    return pct / 100
+            except ValueError:
+                pass
+        if kind == "alcohol":
+            return self.tax_rate("beverage")
+        return {"food": 0.05, "beverage": 0.18}.get(kind, 0.0)
 
     @property
     def is_production(self) -> bool:

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.services.billing import classify_item
+
 MAX_QTY_PER_ITEM = 99
 
 
@@ -53,6 +55,7 @@ def reprice_cart(
                 {
                     "name": str(item.get("name", "Item")),
                     "price": float(item.get("price") or 0),
+                    "item_type": classify_item(None, str(item.get("name", ""))),
                     "quantity": qty,
                     "instructions": _clean_instructions(item.get("instructions")),
                 }
@@ -75,6 +78,7 @@ def reprice_cart(
             {
                 "name": canonical["name"],
                 "price": resolve_zone_price(canonical, zone),
+                "item_type": classify_item(canonical.get("category"), canonical["name"]),
                 "quantity": _clamp_qty(item.get("quantity")),
                 "instructions": _clean_instructions(item.get("instructions")),
             }
