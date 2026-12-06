@@ -81,7 +81,8 @@ def _as_date(value: Optional[str]) -> Optional[date]:
 # ---- Restaurants ---------------------------------------------------------
 
 async def get_or_create_restaurant(
-    session: AsyncSession, slug: str, name: str, update_name: bool = False
+    session: AsyncSession, slug: str, name: str, update_name: bool = False,
+    start_trial: bool = True,
 ) -> int:
     """Return the restaurant id for ``slug``, creating it if needed.
 
@@ -112,27 +113,40 @@ async def get_or_create_restaurant(
         )
     ).first()
     restaurant_id = row[0]
-    await ensure_tenant_outlet(session, restaurant_id, name, slug)
+    await ensure_tenant_outlet(session, restaurant_id, name, slug, start_trial=start_trial)
     return restaurant_id
 
 
 async def ensure_tenant_outlet(
-    session: AsyncSession, restaurant_id: int, name: str, slug: str
+    session: AsyncSession, restaurant_id: int, name: str, slug: str,
+    start_trial: bool = True,
 ) -> None:
     """Keep the tenant/outlet ownership model synchronized with legacy rows."""
-    rest = await session.execute(
-        text("SELECT subscription_status FROM restaurants WHERE id=:rid"),
-        {"rid": restaurant_id},
-    )
-    subscription = (rest.first() or ["TRIAL"])[0]
-    await session.execute(text("""INSERT INTO tenants
-        (id, restaurant_name, restaurant_slug, subscription_status, plan_type)
-        VALUES (:id,:name,:slug,:subscription,'TRIAL')
+    # tenants owns the subscription. A brand-new tenant has NO plan (status
+    # PENDING) until the admin chooses and pays for one. If SUBSCRIPTION_TRIAL_DAYS
+    # is set above 0 it starts a free trial instead. An existing tenant's
+    # subscription is never touched here (only its display name/slug).
+    # start_trial=False (admin chose to skip the trial at signup) behaves like
+    # SUBSCRIPTION_TRIAL_DAYS=0 for this tenant.
+    trial_days = settings.subscription_trial_days if start_trial else 0
+    created = (await session.execute(text("""INSERT INTO tenants
+        (id, restaurant_name, restaurant_slug, subscription_status, plan_type,
+         subscription_start_date, subscription_end_date)
+        VALUES (:id,:name,:slug,:status,:plan, now(), now() + make_interval(days => :trial_days))
         ON CONFLICT (id) DO UPDATE SET restaurant_name=EXCLUDED.restaurant_name,
-          restaurant_slug=EXCLUDED.restaurant_slug,
-          subscription_status=EXCLUDED.subscription_status"""), {
-        "id": restaurant_id, "name": name, "slug": slug, "subscription": subscription or "TRIAL"
-    })
+          restaurant_slug=EXCLUDED.restaurant_slug
+        RETURNING (xmax = 0) AS inserted, subscription_start_date, subscription_end_date"""), {
+        "id": restaurant_id, "name": name, "slug": slug, "trial_days": trial_days,
+        "status": "TRIAL" if trial_days > 0 else "PENDING",
+        "plan": "TRIAL" if trial_days > 0 else "NONE",
+    })).mappings().first()
+    if created and created["inserted"] and trial_days > 0:
+        await session.execute(text("""INSERT INTO subscription_history
+            (tenant_id, event_type, plan_code, period_start, period_end, performed_by)
+            VALUES (:id,'TRIAL_STARTED','TRIAL',:s,:e,'system')"""), {
+            "id": restaurant_id,
+            "s": created["subscription_start_date"], "e": created["subscription_end_date"],
+        })
     await session.execute(text("""INSERT INTO outlets
         (id,tenant_id,outlet_name,outlet_slug,legacy_restaurant_id)
         VALUES (:id,:id,:name,:slug,:id)

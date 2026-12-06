@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DineOS Subscription</title>
+  <link rel="stylesheet" href="/css/common.css" />
+  <link rel="stylesheet" href="/css/settings.css" />
+  <style>
+    .sub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:16px 0}
+    .sub-stat{border:1px solid #e5e7eb;border-radius:10px;padding:14px;background:#fff}
+    .sub-stat .k{font-size:11px;font-weight:800;letter-spacing:.06em;color:#6b7280;text-transform:uppercase}
+    .sub-stat .v{font-size:20px;font-weight:800;margin-top:6px;color:#111827}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800}
+    .pill.TRIAL{background:#dbeafe;color:#1e40af}.pill.ACTIVE{background:#dcfce7;color:#166534}
+    .pill.GRACE{background:#fef3c7;color:#92400e}.pill.EXPIRED,.pill.SUSPENDED{background:#fee2e2;color:#991b1b}.pill.NO_PLAN{background:#e5e7eb;color:#374151}
+    .sub-alert{padding:12px 14px;border-radius:8px;margin:12px 0;font-weight:600;background:#fef3c7;color:#92400e}
+    .sub-alert.bad{background:#fee2e2;color:#991b1b}
+    .plan.current td{background:#f0fdf4}.plan.selected td{background:#eff6ff}.sub-alert.info{background:#dbeafe;color:#1e3a8a}
+  </style>
+</head>
+<body>
+  <script src="/js/admin-header.js"></script>
+  <main class="wrap">
+    <header class="top">
+      <div><h1>Subscription</h1><p>Your current plan, validity and the plans available.</p></div>
+    </header>
+    <section class="card">
+      <div class="eyebrow">Current plan</div>
+      <h2 id="planName">Loading…</h2>
+      <div id="alert"></div>
+      <div class="sub-grid" id="stats"></div>
+      <p class="muted" id="renewNote"></p>
+    </section>
+    <section class="card">
+      <div class="eyebrow">Plans</div>
+      <h2>Available plans</h2>
+      <div id="selected"></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>PLAN</th><th>DURATION</th><th>PRICE</th><th></th></tr></thead>
+        <tbody id="plans"></tbody>
+      </table></div>
+      <p class="muted">To subscribe or renew, contact DineOS support with your restaurant name. Your plan is extended as soon as it is processed.</p>
+    </section>
+    <section class="card">
+      <div class="eyebrow">History</div>
+      <h2>Subscription history</h2>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>DATE</th><th>EVENT</th><th>PLAN</th><th>PERIOD</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table></div>
+    </section>
+  </main>
+  <script src="/js/sfetch.js"></script>
+  <script src="/js/subscription.js"></script>
+</body>
+</html>

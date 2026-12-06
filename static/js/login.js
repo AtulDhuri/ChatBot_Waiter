@@ -22,7 +22,20 @@
 
   loginTab.onclick    = function () { show('login'); };
   registerTab.onclick = function () { show('register'); };
-  show('login');
+
+  // Deep link from the marketing site: /login.html?plan=MONTHLY[&mode=login].
+  // A visitor who clicked a plan is usually new, so open Register first. The
+  // plan is only a preselection: nothing is bought until they pay.
+  var query = new URLSearchParams(location.search);
+  var planParam = (query.get('plan') || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,32}$/.test(planParam)) planParam = '';
+  var mode = query.get('mode');
+  show(mode === 'login' || mode === 'register' ? mode : (planParam ? 'register' : 'login'));
+
+  function withPlan(url) {
+    if (!planParam || url.indexOf('/subscription.html') !== 0) return url;
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'plan=' + encodeURIComponent(planParam);
+  }
 
   function setMessage(id, text, type) {
     var el = $(id);
@@ -50,8 +63,10 @@
     })
       .then(readResponse)
       .then(function (d) {
-        var next = new URLSearchParams(location.search).get('next');
-        location.href = next || d.redirect || '/admin.html';
+        // No active plan / expired: always land on the subscription page.
+        var blocked = d.subscriptionStatus === 'NO_PLAN' || d.subscriptionStatus === 'EXPIRED';
+        var next = query.get('next');
+        location.href = withPlan((blocked ? d.redirect : (next || d.redirect)) || '/admin.html');
       })
       .catch(function (error) { setMessage('loginMessage', error.message); button.disabled = false; });
   };
@@ -95,10 +110,10 @@
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ email: $('registerEmail').value.trim(), password: password, restaurant: slug, name: $('registerName').value.trim() }),
+      body: JSON.stringify({ email: $('registerEmail').value.trim(), password: password, restaurant: slug, name: $('registerName').value.trim(), skipTrial: $('skipTrial').checked }),
     })
       .then(readResponse)
-      .then(function () { location.href = '/admin.html?r=' + encodeURIComponent(slug); })
+      .then(function (d) { location.href = withPlan(d.redirect || ('/subscription.html?r=' + encodeURIComponent(slug))); })
       .catch(function (error) { setMessage('registerMessage', error.message); button.disabled = false; });
   };
 

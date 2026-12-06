@@ -83,6 +83,23 @@ class Settings(BaseSettings):
     auth_jwt_secret: str = Field(default="change-me-auth-in-production", validation_alias="AUTH_JWT_SECRET")
     auth_cookie_name: str = Field(default="dineos_access", validation_alias="AUTH_COOKIE_NAME")
     auth_token_ttl_seconds: int = Field(default=3600, ge=300, le=86400, validation_alias="AUTH_TOKEN_TTL_SECONDS")
+    # Tenant subscriptions. SUBSCRIPTION_TRIAL_DAYS=0 means a new tenant starts with
+    # NO plan and must choose one; set it above 0 to give a free trial instead.
+    # Dates are compared as calendar days in
+    # SUBSCRIPTION_TIMEZONE (an IANA name; falls back to UTC if unavailable).
+    subscription_trial_days: int = Field(default=0, ge=0, le=365, validation_alias="SUBSCRIPTION_TRIAL_DAYS")
+    subscription_grace_days: int = Field(default=3, ge=0, le=60, validation_alias="SUBSCRIPTION_GRACE_DAYS")
+    subscription_timezone: str = Field(default="UTC", validation_alias="SUBSCRIPTION_TIMEZONE")
+    # Shared secret for platform-operator endpoints (/platform/*). Empty = disabled.
+    subscription_admin_key: str = Field(default="", validation_alias="SUBSCRIPTION_ADMIN_KEY")
+    # An EXPIRED tenant's admin may sign in so they can pay; every staff API and
+    # page except the subscription pages stays blocked. Managers/kitchen cannot.
+    subscription_admin_login_when_expired: bool = Field(default=True, validation_alias="SUBSCRIPTION_ADMIN_LOGIN_WHEN_EXPIRED")
+    # Razorpay (test keys are rzp_test_*). The webhook secret is the one you
+    # type into Razorpay Dashboard > Webhooks; it is NOT the API key secret.
+    razorpay_key_id: str = Field(default="", validation_alias="RAZORPAY_KEY_ID")
+    razorpay_key_secret: str = Field(default="", validation_alias="RAZORPAY_KEY_SECRET")
+    razorpay_webhook_secret: str = Field(default="", validation_alias="RAZORPAY_WEBHOOK_SECRET")
     supabase_url: str = Field(default="", validation_alias="SUPABASE_URL")
     supabase_anon_key: str = Field(default="", validation_alias="SUPABASE_ANON_KEY")
     supabase_jwt_secret: str = Field(default="", validation_alias="SUPABASE_JWT_SECRET")

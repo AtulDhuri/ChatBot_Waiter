@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import repository as repo
 from app.config import settings
 from app.routes.deps import get_db, invalidate_auth_cache, require_staff
+from app.services import subscription as subscription_service
 from app.services.auth import audit, create_reset_token, decode_token, hash_password, issue_token, token_from_request, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -19,6 +20,7 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=10, max_length=128)
     restaurant: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     name: str = Field(min_length=1, max_length=120)
+    skipTrial: bool = False
 
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
@@ -35,6 +37,21 @@ class ResetPasswordIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     password: str = Field(min_length=10, max_length=128)
 
+async def _check_subscription_for_login(db: AsyncSession, tenant_id: int, *, allow_expired: bool = False):
+    """Run after credentials are verified, so subscription state is never
+    revealed to someone who has not authenticated. Skips the cache: a tenant
+    that just renewed must be able to sign in immediately.
+
+    ``allow_expired`` lets the admin of an EXPIRED / no-plan tenant in so they can pay. The
+    session it gets is useless elsewhere: every staff API and page still
+    returns 402 until the plan is renewed. SUSPENDED is never let through."""
+    state = await subscription_service.get_state(db, int(tenant_id), use_cache=False)
+    if state is None:
+        raise HTTPException(status_code=401, detail="Account is disabled.")
+    if allow_expired and state.effective_status in ("EXPIRED", "NO_PLAN"):
+        return state
+    return subscription_service.ensure_allowed(state)
+
 def _cookie(response: Response, token: str) -> None:
     response.set_cookie(settings.auth_cookie_name, token, httponly=True, secure=settings.is_production, samesite="lax", max_age=settings.auth_token_ttl_seconds, path="/")
 
@@ -43,7 +60,7 @@ async def register(body: RegisterIn, request: Request, response: Response, db: A
     existing = await repo.get_restaurant_by_slug(db, body.restaurant)
     if existing:
         raise HTTPException(status_code=409, detail="Restaurant slug is already in use.")
-    rid = await repo.get_or_create_restaurant(db, body.restaurant, body.name)
+    rid = await repo.get_or_create_restaurant(db, body.restaurant, body.name, start_trial=not body.skipTrial)
 
     # Derive a username from the email local-part (before @).
     # Make it unique by appending a suffix when the base is already taken.
@@ -60,7 +77,7 @@ async def register(body: RegisterIn, request: Request, response: Response, db: A
     if existing_email:
         raise HTTPException(status_code=409, detail="Email is already registered.")
 
-    # Find a free username: try base, then base2, base3, …
+    # Find a free username: try base, then base2, base3, â€¦
     username = base_username
     for suffix in range(2, 100):
         taken = (await db.execute(
@@ -90,11 +107,18 @@ async def register(body: RegisterIn, request: Request, response: Response, db: A
         if "unique" in err and "username" in err:
             raise HTTPException(status_code=409, detail="Username conflict. Please try again.") from exc
         raise HTTPException(status_code=500, detail="Registration failed. Please try again.") from exc
-    token = issue_token(user_id=row[0], tenant_id=rid, outlet_id=rid, role="admin", subscription_status="TRIAL", restaurant_slug=body.restaurant)
+    # The trial window (start now, end now + SUBSCRIPTION_TRIAL_DAYS) was
+    # written to the tenants row by get_or_create_restaurant above.
+    sub = await subscription_service.get_state(db, rid, use_cache=False)
+    token = issue_token(user_id=row[0], tenant_id=rid, outlet_id=rid, role="admin", subscription_status=sub.effective_status, restaurant_slug=body.restaurant)
     _cookie(response, token)
     await audit(db, "USER_CREATED", user_id=row[0], tenant_id=rid, request=request)
     await audit(db, "LOGIN", user_id=row[0], tenant_id=rid, request=request)
-    return {"ok": True, "role": "admin", "subscriptionStatus": "TRIAL"}
+    info = sub.to_dict()
+    # No plan yet (the default): the admin must pick one before anything else.
+    return {"ok": True, "role": "admin", "subscriptionStatus": sub.effective_status,
+            "subscriptionStartDate": info["startDate"], "subscriptionEndDate": info["endDate"],
+            "redirect": ("/subscription.html?r=" if sub.blocked else "/admin.html?r=") + body.restaurant}
 
 @router.get("/check-slug")
 async def check_slug(slug: str, db: AsyncSession = Depends(get_db)):
@@ -116,13 +140,14 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     if row["role"] != "admin":
         await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower(), "reason": "wrong_portal"})
         raise HTTPException(status_code=403, detail="Use the Manager Portal or Kitchen Portal login.")
+    sub = await _check_subscription_for_login(db, row["tenant_id"], allow_expired=settings.subscription_admin_login_when_expired)
     await db.execute(text("UPDATE users SET last_login = now() WHERE id = :id"), {"id": row["id"]})
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
-    subscription = (tenant or {}).get("subscription_status", "TRIAL")
+    subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
-    return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "redirect": "/admin.html?r=" + (tenant or {}).get("slug", "")}
+    return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": ("/subscription.html?r=" if sub.blocked else "/admin.html?r=") + (tenant or {}).get("slug", "")}
 
 @router.post("/forgot-password", status_code=202)
 async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSession = Depends(get_db)):
@@ -182,7 +207,7 @@ async def me(request: Request, db: AsyncSession = Depends(get_db)):
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required.")
     payload = decode_token(token)
-    # The slug is embedded in the JWT at issue time — no DB needed in the
+    # The slug is embedded in the JWT at issue time â€” no DB needed in the
     # common case.  Only fall back to a DB lookup for old tokens that were
     # issued before the restaurantSlug claim was added.
     slug = payload.get("restaurantSlug") or payload.get("outletSlug")
@@ -190,6 +215,11 @@ async def me(request: Request, db: AsyncSession = Depends(get_db)):
         outlet = await repo.get_restaurant_by_id(db, payload.get("outletId"))
         slug = (outlet or {}).get("slug")
     payload["outletSlug"] = slug
+    # The JWT claim is frozen at login; report the live tenant subscription.
+    sub = await subscription_service.get_state(db, int(payload.get("tenantId", -1)))
+    if sub is not None:
+        payload["subscriptionStatus"] = sub.effective_status
+        payload["subscriptionWarning"] = sub.warning
     return payload
 
 # Realtime is relayed server-side via /events/* (app/routes/events_routes.py);
@@ -203,13 +233,14 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
     if not row or row["role"] != "kitchen" or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
         await audit(db, "FAILED_LOGIN", request=request, detail={"username": body.username.strip()})
         raise HTTPException(status_code=401, detail="Invalid kitchen username or password.")
+    sub = await _check_subscription_for_login(db, row["tenant_id"])
     await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
-    subscription = (tenant or {}).get("subscription_status", "TRIAL")
+    subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role="kitchen", subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
-    return {"ok": True, "role": "kitchen", "redirect": "/kitchen.html?r=" + (tenant or {}).get("slug", "")}
+    return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen.html?r=" + (tenant or {}).get("slug", "")}
 
 @router.post("/manager-login")
 async def manager_login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
@@ -218,10 +249,11 @@ async def manager_login(body: LoginIn, request: Request, response: Response, db:
     if not row or row["role"] != "manager" or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
         await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower(), "portal": "manager"})
         raise HTTPException(status_code=401, detail="Invalid manager email or password.")
+    sub = await _check_subscription_for_login(db, row["tenant_id"])
     await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
-    subscription = (tenant or {}).get("subscription_status", "TRIAL")
+    subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role="manager", subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": "manager"})
-    return {"ok": True, "role": "manager", "redirect": "/manager.html?r=" + (tenant or {}).get("slug", "")}
+    return {"ok": True, "role": "manager", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/manager.html?r=" + (tenant or {}).get("slug", "")}

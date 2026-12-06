@@ -5,10 +5,11 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, RedirectResponse, FileResponse
+from fastapi.responses import JSONResponse, Response, RedirectResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +18,7 @@ from app.config import settings
 from app.db import repository as repo
 from app.db.database import dispose_db, init_db
 from app.routes.deps import get_db
+from app.services import subscription
 from app.services.realtime_hub import hub as realtime_hub
 from app.routes import (
     ask_routes,
@@ -33,6 +35,7 @@ from app.routes import (
     report_routes,
     session_routes,
     staff_routes,
+    subscription_routes,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -79,7 +82,7 @@ async def protect_admin_pages(request: Request, call_next):
 
     # Fast-path: skip non-HTML requests immediately (no DB, no overhead).
     clean_aliases = {
-        "dashboard", "setup", "subscription", "billing", "admin", "manager",
+        "dashboard", "setup", "subscription", "subscription-success", "subscription-failed", "billing", "admin", "manager",
         "kitchen", "sales", "reports", "dishes", "categories", "tables",
         "settings", "staff", "availability", "qr",
     }
@@ -89,6 +92,7 @@ async def protect_admin_pages(request: Request, call_next):
 
     protected = {
         "dashboard.html", "setup.html", "menu.html", "subscription.html",
+        "subscription-success.html", "subscription-failed.html",
         "billing.html", "admin.html", "manager.html", "kitchen.html",
         "sales.html", "reports.html", "dishes.html", "categories.html",
         "tables.html", "settings.html", "staff.html", "availability.html",
@@ -135,7 +139,89 @@ async def protect_admin_pages(request: Request, call_next):
         )
         return RedirectResponse(url="/login.html", status_code=302)
 
+    # Subscription is a tenant property: an expired tenant gets no admin pages
+    # except the billing pages (_BILLING_PAGES), where it can see why and pay.
+    # Uses the shared per-tenant cache, so this is normally no DB round-trip.
+    # Infra errors fail open here; the API layer (middleware + require_staff)
+    # still rejects the data calls the page would make.
+    try:
+        sub = await subscription.get_state_standalone(int(payload["tenantId"]))
+    except Exception:
+        logger.exception("Subscription page check failed; deferring to API layer.")
+        sub = None
+    if sub is not None and sub.blocked and page_key not in _BILLING_PAGES:
+        # The admin is the one who can fix it, so send them to the plans page.
+        if payload.get("role") == "admin":
+            slug = payload.get("restaurantSlug") or ""
+            target = "/subscription.html" + (("?r=" + quote(slug)) if slug else "")
+            return RedirectResponse(url=target, status_code=302)
+        return RedirectResponse(url="/login.html?reason=subscription_expired", status_code=302)
+
     return await call_next(request)
+
+
+# Pages an EXPIRED tenant must still reach in order to see its status and pay.
+# (Defined at module level; used by protect_admin_pages at request time.)
+_BILLING_PAGES = {"subscription.html", "subscription-success.html", "subscription-failed.html"}
+
+# Staff-only API areas. Matching is segment-aware so "/manager" does not catch
+# "/manager-login". Routes that also depend on require_staff (e.g. POST
+# /pay/upi) are covered there as well; this is the early, global gate.
+_STAFF_API_PREFIXES = (
+    "/manager", "/reports", "/crawl", "/staff", "/orders", "/close-table",
+    "/qr/token", "/events/board", "/kitchen",
+)
+
+
+def _is_staff_api(path: str, method: str) -> bool:
+    if any(path == p or path.startswith(p + "/") for p in _STAFF_API_PREFIXES):
+        return True
+    # Guest endpoints share the /order prefix: POST /order and /order/parse.
+    if path.startswith("/order/") and path != "/order/parse":
+        return True
+    if method == "POST" and path in ("/pay/upi", "/pay/mode", "/postpaid/settle"):
+        return True
+    return False
+
+
+@app.middleware("http")
+async def subscription_guard(request: Request, call_next):
+    """Block staff API calls from tenants whose subscription has lapsed.
+
+    Runs for already-logged-in users too, since it re-evaluates the tenant on
+    every request instead of trusting the JWT. Requests without a valid token
+    pass through untouched and get their 401 from require_staff.
+    """
+    if not _is_staff_api(request.url.path, request.method):
+        return await call_next(request)
+
+    from app.services.auth import decode_token, token_from_request
+    token = token_from_request(request)
+    if not token:
+        return await call_next(request)
+    try:
+        tenant_id = int(decode_token(token)["tenantId"])
+    except Exception:
+        return await call_next(request)
+
+    try:
+        sub = await subscription.get_state_standalone(tenant_id)
+    except Exception:
+        logger.exception("Subscription check failed; deferring to require_staff.")
+        return await call_next(request)
+
+    if sub is not None and sub.blocked:
+        code = subscription.block_code(sub)
+        return JSONResponse(
+            status_code=402,
+            content={"detail": sub.message, "code": code, "status": sub.effective_status},
+            headers={"X-Subscription-Code": code},
+        )
+
+    response = await call_next(request)
+    if sub is not None and sub.warning:
+        response.headers["X-Subscription-Warning"] = sub.warning
+    return response
 
 app.include_router(session_routes.router)
 app.include_router(auth_routes.router)
@@ -151,6 +237,7 @@ app.include_router(events_routes.router)
 app.include_router(report_routes.router)
 app.include_router(manager_routes.router)
 app.include_router(staff_routes.router)
+app.include_router(subscription_routes.router)
 
 @app.get("/login", include_in_schema=False)
 async def login_page_alias():

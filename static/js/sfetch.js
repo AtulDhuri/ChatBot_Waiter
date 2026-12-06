@@ -16,9 +16,15 @@
     opts = opts || {};
     opts.credentials = 'include';
     return fetch(url, opts).then(function (r) {
-      if (r.status === 401 || r.status === 402) {
+      if (r.status === 401) {
         window.location.href = '/login.html';
         throw new Error('Authentication required');
+      }
+      if (r.status === 402) {
+        // No active plan / expired. The admin can fix it on the plans page;
+        // other roles are bounced to login by the page guard.
+        window.location.href = '/subscription.html';
+        throw new Error('Subscription required');
       }
       return r;
     });

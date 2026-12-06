@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import repository as repo
 from app.db.database import get_session
 from app.services import pricing, sessions as sess
-from app.services import security
+from app.services import security, subscription
 
 logger = logging.getLogger("waiter.security")
 
@@ -100,6 +100,28 @@ async def require_staff(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
+    """Authenticate staff and enforce the tenant's subscription (402 if blocked)."""
+    return await _authenticate_staff(request, db, enforce_subscription=True)
+
+
+async def require_staff_allow_expired(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    """Like ``require_staff`` but lets an expired tenant through.
+
+    Only for endpoints an expired tenant must still reach, such as reading
+    its own subscription status so the UI can show a renewal prompt.
+    """
+    return await _authenticate_staff(request, db, enforce_subscription=False)
+
+
+async def _authenticate_staff(
+    request: Request,
+    db: AsyncSession,
+    *,
+    enforce_subscription: bool,
+) -> Dict[str, Any]:
     """Authenticate an admin/staff request.
 
     Uses the request's already-open DB session (injected by FastAPI's
@@ -153,16 +175,16 @@ async def require_staff(
     # Merge cached DB fields into the decoded JWT payload.
     payload["role"] = cached["role"]
     payload["restaurantSlug"] = cached.get("restaurant_slug")
-    payload["subscriptionStatus"] = (
-        cached.get("subscription_status")
-        or payload.get("subscriptionStatus")
-    )
-
-    if payload.get("subscriptionStatus") in {"EXPIRED", "SUSPENDED"}:
-        raise HTTPException(
-            status_code=402,
-            detail="Subscription Expired. Please renew your plan.",
-        )
+    # Subscription is owned by the tenant (tenants table), not the user, and is
+    # re-evaluated on every request so expiry also blocks already-logged-in
+    # users. The JWT claim is informational only.
+    sub_state = await subscription.get_state(db, int(payload["tenantId"]))
+    if sub_state is None:
+        raise HTTPException(status_code=401, detail="Account is disabled.")
+    payload["subscriptionStatus"] = sub_state.effective_status
+    payload["subscriptionWarning"] = sub_state.warning
+    if enforce_subscription:
+        subscription.ensure_allowed(sub_state)
 
     # Path-based role enforcement.
     role = payload["role"]

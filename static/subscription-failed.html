@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Payment failed · DineOS</title>
+  <link rel="stylesheet" href="/css/common.css" />
+  <link rel="stylesheet" href="/css/settings.css" />
+  <style>
+    .result{max-width:520px;margin:60px auto;text-align:center}
+    .icon{width:64px;height:64px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;margin-bottom:12px;background:#fee2e2;color:#991b1b}
+    .result a.primary{display:inline-block;margin:10px 6px 0;text-decoration:none}
+  </style>
+</head>
+<body>
+  <script src="/js/admin-header.js"></script>
+  <main class="wrap">
+    <section class="card result">
+      <div class="icon">!</div>
+      <h1>Payment failed</h1>
+      <p class="muted" id="reason">Your payment did not go through. You have not been charged for a plan, and your subscription is unchanged.</p>
+      <p class="muted">If money was deducted from your account, it is refunded automatically by your bank, usually within 5–7 working days.</p>
+      <a class="primary" id="retry" href="/subscription.html">Try again</a>
+    </section>
+  </main>
+  <script src="/js/sfetch.js"></script>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var reason = q.get('reason');
+      if (reason) document.getElementById('reason').textContent = reason.slice(0, 160) + '. Your subscription is unchanged.';
+      if (q.get('r')) document.getElementById('retry').href = '/subscription.html?r=' + encodeURIComponent(q.get('r'));
+    }());
+  </script>
+</body>
+</html>

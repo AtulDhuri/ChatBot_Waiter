@@ -101,6 +101,80 @@ _SCHEMA_STATEMENTS = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     """,
+    # --- Tenant-level subscription (tenants is the source of truth) ---------
+    # plan_type holds a subscription_plans.code. grace_period_days NULL means
+    # "use SUBSCRIPTION_GRACE_DAYS from settings".
+    # NOT NULL with a trial-length default: pre-existing rows get a fresh
+    # trial window and the application always sets explicit dates on insert.
+    "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_start_date TIMESTAMPTZ NOT NULL DEFAULT now();",
+    "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_end_date TIMESTAMPTZ NOT NULL DEFAULT now() + interval '15 days';",
+    "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS grace_period_days INTEGER;",
+    "ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_subscription_status_check;",
+    "ALTER TABLE tenants ADD CONSTRAINT tenants_subscription_status_check CHECK (subscription_status IN ('TRIAL','ACTIVE','EXPIRED','SUSPENDED','PENDING'));",
+    "ALTER TABLE tenants DROP CONSTRAINT IF EXISTS tenants_grace_period_days_check;",
+    "ALTER TABLE tenants ADD CONSTRAINT tenants_grace_period_days_check CHECK (grace_period_days IS NULL OR grace_period_days >= 0);",
+    "CREATE INDEX IF NOT EXISTS tenants_subscription_end_idx ON tenants(subscription_end_date);",
+    """
+    CREATE TABLE IF NOT EXISTS subscription_plans (
+        code TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        duration_months INTEGER NOT NULL DEFAULT 1 CHECK (duration_months >= 0),
+        price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'INR',
+        active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    """
+    INSERT INTO subscription_plans (code, name, duration_months, price) VALUES
+        ('TRIAL', 'Free Trial', 0, 0),
+        ('MONTHLY', 'Monthly', 1, 0),
+        ('YEARLY', 'Yearly', 12, 0)
+    ON CONFLICT (code) DO NOTHING;
+    """,
+    # Append-only ledger: trial start, renewals, and later payments/upgrades.
+    """
+    CREATE TABLE IF NOT EXISTS subscription_history (
+        id SERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        plan_code TEXT,
+        duration_months INTEGER,
+        previous_end_date TIMESTAMPTZ,
+        period_start TIMESTAMPTZ,
+        period_end TIMESTAMPTZ,
+        amount NUMERIC(12, 2),
+        currency TEXT,
+        payment_ref TEXT,
+        performed_by TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS subscription_history_tenant_idx ON subscription_history(tenant_id, created_at DESC);",
+    # Placeholder test prices so checkout works; change them in the table.
+    "UPDATE subscription_plans SET price = 999 WHERE code = 'MONTHLY' AND price = 0;",
+    "UPDATE subscription_plans SET price = 9999 WHERE code = 'YEARLY' AND price = 0;",
+    # One row per checkout attempt. provider_order_id is the idempotency key:
+    # a row flips to 'paid' exactly once, and only that flip renews the tenant.
+    """
+    CREATE TABLE IF NOT EXISTS payment_orders (
+        id SERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        plan_code TEXT NOT NULL,
+        duration_months INTEGER NOT NULL,
+        amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+        currency TEXT NOT NULL DEFAULT 'INR',
+        provider TEXT NOT NULL DEFAULT 'razorpay',
+        provider_order_id TEXT NOT NULL UNIQUE,
+        provider_payment_id TEXT UNIQUE,
+        status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','failed')),
+        failure_reason TEXT,
+        created_by INTEGER,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        paid_at TIMESTAMPTZ
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS payment_orders_tenant_idx ON payment_orders(tenant_id, created_at DESC);",
     """
     CREATE TABLE IF NOT EXISTS outlets (
         id INTEGER PRIMARY KEY,
@@ -116,7 +190,7 @@ _SCHEMA_STATEMENTS = [
     INSERT INTO tenants (id, restaurant_name, restaurant_slug, subscription_status, plan_type)
     SELECT id, name, slug, subscription_status, 'TRIAL' FROM restaurants
     ON CONFLICT (id) DO UPDATE SET restaurant_name=EXCLUDED.restaurant_name,
-        restaurant_slug=EXCLUDED.restaurant_slug, subscription_status=EXCLUDED.subscription_status;
+        restaurant_slug=EXCLUDED.restaurant_slug;
     """,
     """
     INSERT INTO outlets (id, tenant_id, outlet_name, outlet_slug, legacy_restaurant_id)
@@ -431,6 +505,27 @@ _SCHEMA_STATEMENTS = [
     "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'order_items') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.order_items; END IF; END $$;",
     "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_status_history') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_status_history; END IF; END $$;",
     "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_cancellations') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_cancellations; END IF; END $$;",
+    # The realtime hub (app/services/realtime_hub.py) also subscribes to
+    # orders and menu_items. On a fresh Supabase project they are not in the
+    # publication, which makes the subscription fail.
+    """
+    DO $$
+    DECLARE t text;
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+        RETURN;
+      END IF;
+      FOREACH t IN ARRAY ARRAY['orders', 'menu_items'] LOOP
+        IF to_regclass('public.' || t) IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM pg_publication_tables
+             WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t
+           ) THEN
+          EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+        END IF;
+      END LOOP;
+    END $$;
+    """,
     # ---- Row-level security (Supabase Data API / Realtime lockdown) --------
     # The backend connects as a BYPASSRLS role, so none of this affects it.
     # Browsers never receive any Supabase URL/key/token, and anyone who finds
