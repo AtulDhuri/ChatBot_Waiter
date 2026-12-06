@@ -73,3 +73,5 @@ body {
   .benefits { display: none; }
   .panel { padding: 32px 25px; }
 }
+
+.brand .logo-img { display: block; width: 100%; max-width: 280px; height: auto; background: none; }

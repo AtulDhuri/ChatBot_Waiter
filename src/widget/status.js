@@ -131,19 +131,64 @@ export function renderStatus(data, moveToBottom) {
       if (CANCELLABLE_ITEM[status]) {
         var btn = el("button", { class: "wa-item-cancel" }, ["\u2716 Cancel"]);
         btn.addEventListener("click", _guard(btn, function () {
-          if (!confirm("Cancel this item (" + escHtml(item.name) + ")?")) return;
-          return fetchCancelItem(item.id, "customer cancelled")
-            .then(function () {
-              addMessage("Item \"" + escHtml(item.name) + "\" cancelled.", "bot");
-              return pollStatusOnce();
-            })
-            .catch(function (e) {
-              addMessage("Couldn't cancel item: " + (e && e.message ? e.message : "try again"), "bot");
-            });
+          return confirmInPage("Cancel this item (" + item.name + ")?").then(function (ok) {
+            if (!ok) return;
+            return fetchCancelItem(item.id, "customer cancelled")
+              .then(function () {
+                addMessage("Item \"" + escHtml(item.name) + "\" cancelled.", "bot");
+                return pollStatusOnce();
+              })
+              .catch(function (e) {
+                addMessage("Couldn't cancel item: " + (e && e.message ? e.message : "try again"), "bot");
+              });
+          });
         }));
         row.appendChild(btn);
       }
       return row;
+    });
+  }
+
+  // In-page confirm dialog (replaces the browser's window.confirm).
+  function confirmInPage(message) {
+    return new Promise(function (resolve) {
+      var bg = document.createElement("div");
+      bg.setAttribute("style", "position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:16px;font-family:inherit");
+      var box = document.createElement("div");
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      box.setAttribute("style", "background:#fff;color:#222;border-radius:14px;padding:20px;width:100%;max-width:320px;box-shadow:0 20px 50px rgba(0,0,0,.35);font-size:15px");
+      var p = document.createElement("p");
+      p.setAttribute("style", "margin:0 0 16px;line-height:1.4");
+      p.textContent = message;
+      var row = document.createElement("div");
+      row.setAttribute("style", "display:flex;justify-content:flex-end;gap:10px");
+      function mk(label, bgc, fg) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = label;
+        b.setAttribute("style", "border:0;border-radius:999px;padding:8px 18px;font-size:14px;cursor:pointer;background:" + bgc + ";color:" + fg);
+        return b;
+      }
+      var no = mk("Keep", "#eee", "#222");
+      var yes = mk("Yes, cancel", "#d32f2f", "#fff");
+      function done(v) {
+        document.removeEventListener("keydown", onKey, true);
+        if (bg.parentNode) bg.parentNode.removeChild(bg);
+        resolve(v);
+      }
+      function onKey(e) { if (e.key === "Escape") done(false); }
+      document.addEventListener("keydown", onKey, true);
+      no.addEventListener("click", function () { done(false); });
+      yes.addEventListener("click", function () { done(true); });
+      bg.addEventListener("mousedown", function (e) { if (e.target === bg) done(false); });
+      row.appendChild(no);
+      row.appendChild(yes);
+      box.appendChild(p);
+      box.appendChild(row);
+      bg.appendChild(box);
+      document.body.appendChild(bg);
+      yes.focus();
     });
   }
 

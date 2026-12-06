@@ -35,3 +35,5 @@ input.wide, button.wide { padding: 12px; margin: 9px 0; }
 .links { font-size: 13px; margin-top: 20px; }
 .links a { color: #1769e0; }
 a { color: #1769e0; }
+
+.logo-img { display: block; width: 100%; max-width: 100%; height: auto; margin: 0 auto 22px; padding: 14px 18px; box-sizing: border-box; background: #123b72; border-radius: 14px; }

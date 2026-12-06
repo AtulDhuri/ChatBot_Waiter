@@ -41,13 +41,13 @@
       });
       document.querySelectorAll('[data-reset-id]').forEach(function (button) {
         button.onclick = function () {
-          var password = window.prompt('New password, at least 10 characters:');
-          if (!password) return;
-          api('/staff/' + button.dataset.resetId + '/reset-password', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: password }),
-          }).then(function () { showMessage('Password reset successfully.'); })
-            .catch(function (e) { showMessage(e.message, true); });
+          window.askPassword({ title: 'Reset password' }).then(function (password) {
+            if (!password) return;
+            return api('/staff/' + button.dataset.resetId + '/reset-password', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ password: password }),
+            }).then(function () { showMessage('Password reset successfully.'); });
+          }).catch(function (e) { showMessage(e.message, true); });
         };
       });
     }).catch(function (e) { showMessage(e.message, true); });

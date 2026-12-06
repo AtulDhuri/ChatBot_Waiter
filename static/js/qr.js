@@ -78,7 +78,7 @@
     var slug  = document.getElementById('restaurant').value.trim() || 'demo';
     var table = document.getElementById('table').value.trim();
     var go    = document.getElementById('go');
-    if (!table) { alert('Enter a table number.'); return; }
+    if (!table) { showAlert('Enter a table number.'); return; }
     go.disabled = true;
     var old = go.textContent;
     go.textContent = 'Generating\u2026';
@@ -86,7 +86,7 @@
       .then(function (data) {
         renderQr(baseUrl() + '/?r=' + encodeURIComponent(data.token), data.table_number || table);
       })
-      .catch(function (err) { alert(err.message); })
+      .catch(function (err) { showAlert(err.message); })
       .then(function () { go.disabled = false; go.textContent = old; });
   });
 
@@ -100,7 +100,7 @@
       .then(function (data) {
         renderQr(takeawayUrl(data.token), 'takeaway');
       })
-      .catch(function (err) { alert(err.message); })
+      .catch(function (err) { showAlert(err.message); })
       .then(function () {
         btn.disabled = false;
         btn.textContent = old;
@@ -111,7 +111,7 @@
 
   document.getElementById('printAll').addEventListener('click', function () {
     var slug = document.getElementById('restaurant').value.trim();
-    if (!slug) { alert('Enter the restaurant slug first.'); return; }
+    if (!slug) { showAlert('Enter the restaurant slug first.'); return; }
 
     var btn       = document.getElementById('printAll');
     var statusEl  = document.getElementById('printAllStatus');

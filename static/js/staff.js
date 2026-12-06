@@ -35,13 +35,13 @@
       });
       document.querySelectorAll('[data-reset]').forEach(function (b) {
         b.onclick = function () {
-          var p = prompt('New password (10+ characters):');
-          if (!p) return;
-          api('/staff/' + b.dataset.reset + '/reset-password', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ password: p }),
-          }).then(function () { alert('Password reset.'); })
-            .catch(function (e) { $('msg').textContent = e.message; });
+          window.askPassword({ title: 'Reset password' }).then(function (p) {
+            if (!p) return;
+            return api('/staff/' + b.dataset.reset + '/reset-password', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ password: p }),
+            }).then(function () { $('msg').textContent = 'Password reset.'; });
+          }).catch(function (e) { $('msg').textContent = e.message; });
         };
       });
     }).catch(function (e) { $('msg').textContent = e.message; });

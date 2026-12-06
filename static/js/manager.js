@@ -480,7 +480,8 @@
       btn.addEventListener('click', function () {
         var orderId  = btn.getAttribute('data-id');
         var orderNo  = btn.getAttribute('data-order-no');
-        if (!confirm('Cancel order ' + orderNo + '? All active items will be cancelled.')) return;
+        askConfirm({ title: 'Cancel order', message: 'Cancel order ' + orderNo + '? All active items will be cancelled.', okText: 'Yes, cancel', cancelText: 'Keep' }).then(function (ok) {
+        if (!ok) return;
         btn.disabled = true;
         sfetch('/order/' + encodeURIComponent(orderId) + '/cancel', {
           method: 'POST',
@@ -500,6 +501,7 @@
             if (!Object.keys(ORDERS).length) emptyEl.style.display = 'block';
           })
           .catch(function (e) { btn.disabled = false; errEl.textContent = e.message; });
+        });
       });
     });
   }

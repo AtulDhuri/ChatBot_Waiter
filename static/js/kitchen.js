@@ -235,8 +235,8 @@
       cancelAll.className = 'b-cancel-order';
       cancelAll.textContent = 'Cancel order';
       cancelAll.onclick = function () {
-        if (confirm('Cancel order ' + o.order_no + ' (all items)?'))
-          lock(cancelOrder(o.id));
+        askConfirm({ title: 'Cancel order', message: 'Cancel order ' + o.order_no + ' (all items)?', okText: 'Yes, cancel', cancelText: 'Keep' })
+          .then(function (ok) { if (ok) lock(cancelOrder(o.id)); });
       };
       actions.appendChild(cancelAll);
     }
@@ -303,8 +303,9 @@
     Array.prototype.forEach.call(card.querySelectorAll('button.item-cancel'), function (btn) {
       btn.onclick = function () {
         var itemId = btn.getAttribute('data-item-id');
-        if (!confirm('Cancel this item?')) return;
-        lock(cancelItem(orderId, itemId), btn.closest('.item-row') || btn.parentNode);
+        askConfirm({ title: 'Cancel item', message: 'Cancel this item?', okText: 'Yes, cancel', cancelText: 'Keep' }).then(function (ok) {
+          if (ok) lock(cancelItem(orderId, itemId), btn.closest('.item-row') || btn.parentNode);
+        });
       };
     });
   }

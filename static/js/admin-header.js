@@ -2,7 +2,7 @@
   var legacy = document.querySelectorAll('body > header, .topbar, .navbar, .top');
   legacy.forEach(function (element) { element.classList.add('dineos-legacy-header'); });
   var style = document.createElement('style');
-  style.textContent = '.dineos-legacy-header{display:none!important}.dineos-global-header{position:sticky;top:0;z-index:1000;display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:13px 24px;margin:-28px -16px 28px;background:#111827;color:#fff;box-shadow:0 3px 14px #11182726;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.dineos-global-header .brand{font-weight:850;font-size:19px;letter-spacing:-.03em;white-space:nowrap}.dineos-global-header .outlet{font-size:12px;color:#c7d2fe;border-left:1px solid #ffffff33;padding-left:16px;white-space:nowrap}.dineos-global-header nav{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.dineos-global-header nav a{color:#dbeafe;text-decoration:none;border-radius:7px;padding:8px 10px;font-size:12px;font-weight:700}.dineos-global-header nav .disabled{color:#dbeafe;opacity:.35;cursor:not-allowed;border-radius:7px;padding:8px 10px;font-size:12px;font-weight:700}.dineos-global-header nav a:hover,.dineos-global-header nav a.active{background:#ffffff18;color:#fff}.dineos-global-header .logout{border:1px solid #fca5a533;background:#7f1d1d;color:#fff;border-radius:7px;padding:8px 11px;font-size:12px;font-weight:800;cursor:pointer}@media(max-width:650px){.dineos-global-header{margin:-28px -16px 20px;padding:12px 14px}.dineos-global-header nav{order:3;width:100%;margin-left:0}.dineos-global-header nav a{flex:1;text-align:center}}';
+  style.textContent = '.dineos-legacy-header{display:none!important}.dineos-global-header{position:sticky;top:0;z-index:1000;display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:13px 24px;margin:-28px -16px 28px;background:#111827;color:#fff;box-shadow:0 3px 14px #11182726;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.dineos-global-header .brand{display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;max-width:45vw}.dineos-global-header .brand img{display:block;height:clamp(28px,3.4vw,30px);width:auto;max-width:100%;object-fit:contain}.dineos-global-header .outlet{font-size:12px;color:#c7d2fe;border-left:1px solid #ffffff33;padding-left:16px;white-space:nowrap}.dineos-global-header nav{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.dineos-global-header nav a{color:#dbeafe;text-decoration:none;border-radius:7px;padding:8px 10px;font-size:12px;font-weight:700}.dineos-global-header nav .disabled{color:#dbeafe;opacity:.35;cursor:not-allowed;border-radius:7px;padding:8px 10px;font-size:12px;font-weight:700}.dineos-global-header nav a:hover,.dineos-global-header nav a.active{background:#ffffff18;color:#fff}.dineos-global-header .logout{border:1px solid #fca5a533;background:#7f1d1d;color:#fff;border-radius:7px;padding:8px 11px;font-size:12px;font-weight:800;cursor:pointer}@media(max-width:650px){.dineos-global-header{margin:-28px -16px 20px;padding:12px 14px}.dineos-global-header nav{order:3;width:100%;margin-left:0}.dineos-global-header nav a{flex:1;text-align:center}}';
   document.head.appendChild(style);
   var slug = new URLSearchParams(location.search).get('r') || '';
   // True when the tenant has no active plan (never bought, expired or suspended).
@@ -10,7 +10,7 @@
   var subBlocked = false;
   var header = document.createElement('header');
   header.className = 'dineos-global-header';
-  header.innerHTML = '<div class="brand">DineOS</div><div class="outlet" id="globalOutlet">Restaurant</div><nav id="globalNav"></nav><button class="logout" id="globalLogout" type="button">Log out</button>';
+  header.innerHTML = '<div class="brand"><img src="/Images/dineos-logo.png" alt="DineOS" /></div><div class="outlet" id="globalOutlet">Restaurant</div><nav id="globalNav"></nav><button class="logout" id="globalLogout" type="button">Log out</button>';
   document.body.insertBefore(header, document.body.firstChild);
 
   // Subscription badge (admins): plan, days left, and a warning colour when
@@ -50,6 +50,7 @@
     );
     if (role === 'admin' || role === 'manager' || role === 'kitchen') links.push(['Kitchen', '/kitchen.html?r=' + encodeURIComponent(slug)]);
     if (role === 'admin' || role === 'manager') links.push(['QR Codes', '/qr.html?r=' + encodeURIComponent(slug)]);
+    if (role === 'admin') links.push(['Reports', '/reports.html?r=' + encodeURIComponent(slug)]);
     if (role === 'admin') links.push(['Subscription', '/subscription.html?r=' + encodeURIComponent(slug)]);
     if (role === 'admin') links.push(['Settings', '/settings.html']);
     document.getElementById('globalNav').innerHTML = links.map(function (link) {

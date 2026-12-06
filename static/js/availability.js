@@ -117,7 +117,10 @@
   function bulk(target) {
     var changes = MENU.filter(function (m) { return m.available !== target; });
     if (!changes.length) { toast('Nothing to change.'); return; }
-    if (!confirm('Mark ' + changes.length + ' dish(es) as ' + (target ? 'available' : 'sold out') + '?')) return;
+    askConfirm({ title: 'Update dishes', message: 'Mark ' + changes.length + ' dish(es) as ' + (target ? 'available' : 'sold out') + '?' }).then(function (ok) { if (ok) applyBulk(target, changes); });
+  }
+
+  function applyBulk(target, changes) {
     var done = 0, failed = 0;
     changes.forEach(function (m) {
       sfetch('/manager/menu/' + m.id + '?restaurant=' + encodeURIComponent(restaurant()), {

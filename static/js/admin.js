@@ -93,7 +93,7 @@ function addZone() {
   var name = inp.value.trim();
   if (!name) return;
   if (zones.find(function(z) { return z.name.toLowerCase() === name.toLowerCase(); })) {
-    alert('Zone "' + name + '" already exists.');
+    showAlert('Zone "' + name + '" already exists.');
     return;
   }
   zones.push({ name: name, color: nextZoneColor() });
@@ -105,8 +105,14 @@ function addZone() {
 function removeZone(name) {
   var usedInTables = tables.some(function(t) { return t.zone === name; });
   if (usedInTables) {
-    if (!confirm('Zone "' + name + '" is used by tables. Removing it will unassign those tables. Continue?')) return;
-    tables = tables.filter(function(t) { return t.zone !== name; });
+    askConfirm({ title: 'Remove zone', message: 'Zone "' + name + '" is used by tables. Removing it will unassign those tables. Continue?', okText: 'Remove' }).then(function(ok) {
+      if (!ok) return;
+      tables = tables.filter(function(t) { return t.zone !== name; });
+      zones = zones.filter(function(z) { return z.name !== name; });
+      renderZones();
+      renderTableGrid();
+    });
+    return;
   }
   zones = zones.filter(function(z) { return z.name !== name; });
   renderZones();
@@ -294,9 +300,9 @@ function openTilePopover(tableName, evt) {
 function saveTileEdit(oldName) {
   var newName = document.getElementById('popName').value.trim();
   var newZone = document.getElementById('popZone').value;
-  if (!newName) { alert('Table name cannot be empty.'); return; }
+  if (!newName) { showAlert('Table name cannot be empty.'); return; }
   if (newName !== oldName && tableExists(newName)) {
-    alert('Table "' + newName + '" already exists.'); return;
+    showAlert('Table "' + newName + '" already exists.'); return;
   }
   var t = tables.find(function(t) { return t.table_number === oldName; });
   if (t) { t.table_number = newName; t.zone = newZone; }
@@ -1428,7 +1434,7 @@ function emRenderZoneLegend() {
 function emRemoveZone(idx) {
   var zoneName = zones[idx].name;
   if (tables.some(function(t) { return t.zone === zoneName; })) {
-    alert('Cannot remove zone "' + zoneName + '" — it has tables assigned. Remove those tables first.');
+    showAlert('Cannot remove zone "' + zoneName + '" — it has tables assigned. Remove those tables first.');
     return;
   }
   zones.splice(idx, 1);
@@ -1440,7 +1446,7 @@ function emAddZone() {
   var name = (inp.value || '').trim();
   if (!name) return;
   if (zones.find(function(z) { return z.name.toLowerCase() === name.toLowerCase(); })) {
-    alert('Zone "' + name + '" already exists.'); return;
+    showAlert('Zone "' + name + '" already exists.'); return;
   }
   zones.push({ name: name, color: nextZoneColor() });
   inp.value = '';
@@ -1574,7 +1580,7 @@ function loadStaffUsers() {
       return '<tr><td style="padding:8px;border-top:1px solid var(--border)">' + esc(u.name) + '</td><td style="padding:8px;border-top:1px solid var(--border)">' + esc(u.username) + '</td><td style="padding:8px;border-top:1px solid var(--border)">' + esc(String(u.role).toUpperCase()) + '</td><td style="padding:8px;border-top:1px solid var(--border)">' + esc(u.status) + '</td><td style="padding:8px;border-top:1px solid var(--border)">' + (u.last_login ? new Date(u.last_login).toLocaleString() : 'Never') + '</td><td style="padding:8px;border-top:1px solid var(--border)">' + action + '</td></tr>';
     }).join('');
     rows.querySelectorAll('[data-staff-status]').forEach(function(btn) { btn.onclick = function() { sfetch('/staff/' + btn.dataset.staffStatus + '/status', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:btn.dataset.nextStatus}) }).then(function(r){if(!r.ok) throw new Error('Could not update user.'); return r.json();}).then(loadStaffUsers).catch(function(e){staffMessage(e.message,'err');}); }; });
-    rows.querySelectorAll('[data-staff-reset]').forEach(function(btn) { btn.onclick = function() { var password = window.prompt('New password, at least 10 characters:'); if (!password) return; sfetch('/staff/' + btn.dataset.staffReset + '/reset-password', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:password}) }).then(function(r){if(!r.ok) return r.json().then(function(d){throw new Error(d.detail || 'Could not reset password.');}); return r.json();}).then(function(){staffMessage('Password reset successfully.','ok');}).catch(function(e){staffMessage(e.message,'err');}); }; });
+    rows.querySelectorAll('[data-staff-reset]').forEach(function(btn) { btn.onclick = function() { window.askPassword({ title:'Reset password' }).then(function(password) { if (!password) return; return sfetch('/staff/' + btn.dataset.staffReset + '/reset-password', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:password}) }).then(function(r){if(!r.ok) return r.json().then(function(d){throw new Error(d.detail || 'Could not reset password.');}); return r.json();}).then(function(){staffMessage('Password reset successfully.','ok');}); }).catch(function(e){staffMessage(e.message,'err');}); }; });
   }).catch(function(e) { staffMessage(e.message, 'err'); });
 }
 var staffForm = document.getElementById('staffCreateForm');
