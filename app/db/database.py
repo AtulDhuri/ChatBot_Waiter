@@ -45,23 +45,54 @@ def _build_connect_args() -> dict:
     return args
 
 
-# When using the pooler we also avoid SQLAlchemy's own pooling (the pooler
-# already manages connections); NullPool keeps things simple and avoids stale
-# server-side state.
+# Connections are kept open and reused, including against the Supabase
+# transaction pooler: a new TLS connection per request cost ~1-4 s, which made
+# kitchen status taps lag. This is safe with the pooler because the prepared
+# statement cache is off and names are unique (see _build_connect_args), and
+# all session state used here is transaction-scoped (SET LOCAL, xact locks).
+# pool_recycle drops connections before the pooler's idle timeout; pre_ping
+# replaces any that died anyway. DB_NULLPOOL=true restores the old behaviour.
 _engine_kwargs: dict = {
     "echo": False,
     "pool_pre_ping": True,
     "connect_args": _build_connect_args(),
 }
-if settings.is_supabase_pooler:
+if settings.is_supabase_pooler and settings.db_nullpool:
     from sqlalchemy.pool import NullPool
 
     _engine_kwargs["poolclass"] = NullPool
+elif settings.is_supabase_pooler:
+    _engine_kwargs["pool_size"] = 5
+    _engine_kwargs["max_overflow"] = 10
+    _engine_kwargs["pool_recycle"] = 300
+elif settings.is_supabase_session_pooler:
+    # Session mode: statement caching stays ON (one round trip per query
+    # instead of two). Small pool, since each connection holds a server slot.
+    _engine_kwargs["pool_size"] = 5
+    _engine_kwargs["max_overflow"] = 5
+    _engine_kwargs["pool_recycle"] = 300
 else:
     _engine_kwargs["pool_size"] = 10
     _engine_kwargs["max_overflow"] = 20
 
-engine = create_async_engine(settings.database_url, **_engine_kwargs)
+def _engine_url():
+    """DATABASE_URL, plus pooler-safe dialect options.
+
+    SQLAlchemy's asyncpg dialect keeps its own prepared-statement cache on
+    each connection. Through the Supabase transaction pooler a reused
+    connection may land on a different backend where that statement doesn't
+    exist ("prepared statement ... does not exist"), so it must be off when
+    connections are pooled (asyncpg's own cache is already off).
+    """
+    from sqlalchemy.engine import make_url
+
+    url = make_url(settings.database_url)
+    if settings.is_supabase_pooler:
+        url = url.update_query_dict({"prepared_statement_cache_size": "0"})
+    return url
+
+
+engine = create_async_engine(_engine_url(), **_engine_kwargs)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine, expire_on_commit=False, class_=AsyncSession
@@ -275,6 +306,40 @@ _SCHEMA_STATEMENTS = [
     # default to no-op values so existing menus bill and show exactly as before.
     "ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS zone_prices JSONB NOT NULL DEFAULT '{}'::jsonb;",
     "ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS available BOOLEAN NOT NULL DEFAULT true;",
+    # Department master (Soup, Tandoor, Main Course, ...). Standalone for now;
+    # nothing references it, so existing menu/order flows are unaffected.
+    # Mirrors migrations/001_create_departments.sql.
+    """
+    CREATE TABLE IF NOT EXISTS departments (
+        id            SERIAL PRIMARY KEY,
+        restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        name          TEXT NOT NULL,
+        display_order INTEGER NOT NULL DEFAULT 0,
+        is_active     BOOLEAN NOT NULL DEFAULT true,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS departments_rid_name_idx ON departments(restaurant_id, lower(name));",
+    "CREATE INDEX IF NOT EXISTS departments_rid_order_idx ON departments(restaurant_id, display_order);",
+    # Department per dish (Soup, Tandoor, Beverage, ...). Plain nullable text;
+    # backfilled from category so every existing item has exactly one department.
+    # Mirrors migrations/002_add_menu_item_department.sql.
+    "ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS department TEXT;",
+    "UPDATE menu_items SET department = COALESCE(NULLIF(btrim(category), ''), 'General') WHERE department IS NULL OR btrim(department) = '';",
+    # Ready inventory: dishes the chef has cooked and marked ready, tracked per
+    # restaurant by dish name (same key orders use). Not tied to any order;
+    # no allocation yet. Mirrors migrations/003_create_ready_inventory.sql.
+    """
+    CREATE TABLE IF NOT EXISTS ready_inventory (
+        id            SERIAL PRIMARY KEY,
+        restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        item_key      TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        ready_qty     INTEGER NOT NULL DEFAULT 0 CHECK (ready_qty >= 0),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (restaurant_id, item_key)
+    );
+    """,
     # Predefined tables, each mapped to a pricing zone. Customers never pick a
     # zone; the table they sit at decides it. A table that is not registered
     # here defaults to the base price (zone resolves to NULL -> no override).

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 
 # ---- Sessions ------------------------------------------------------------
@@ -94,6 +94,7 @@ class MenuItem(BaseModel):
     name: str
     description: Optional[str] = None
     category: Optional[str] = None
+    department: Optional[str] = None
     price: Optional[float] = None
     currency: str = "$"
     available: bool = True
@@ -530,6 +531,15 @@ class TableUpsertRequest(BaseModel):
     zone: str = Field(..., min_length=1, max_length=40)
 
 
+class MenuItemUpsert(BaseModel):
+    """Create/edit one dish from the Menu items screen."""
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(min_length=1, max_length=120)
+    department: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    price: float = Field(ge=0)
+
+
 class MenuAvailabilityUpdate(BaseModel):
     available: bool
 
@@ -572,8 +582,20 @@ class MenuItemIn(BaseModel):
     model_config = {"extra": "ignore", "populate_by_name": True}
 
     category: Optional[str] = Field(default=None, max_length=120)
+    # Optional (old files have no Department column). Blank -> category.
+    department: Optional[str] = None
     name: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
+
+    @field_validator("department", mode="before")
+    @classmethod
+    def _clean_department(cls, v: Any) -> Any:
+        # Never reject an upload over this optional column: trim, cap, blank->None.
+        if v is None:
+            return None
+        v = " ".join(str(v).split())[:120]
+        return v or None
+
     weight_gms: Optional[float] = Field(
         default=None, validation_alias=AliasChoices("weight_gms", "weight")
     )

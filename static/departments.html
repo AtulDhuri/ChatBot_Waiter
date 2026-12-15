@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DineOS Departments</title>
+  <link rel="stylesheet" href="/css/common.css" />
+  <link rel="stylesheet" href="/css/settings.css" />
+</head>
+<body>
+  <script src="/js/admin-header.js"></script>
+  <main class="wrap">
+    <header class="top">
+      <div><h1>Departments</h1><p>Kitchen sections such as Soup, Tandoor, Main Course, Beverage and Dessert.</p></div>
+    </header>
+    <section class="card">
+      <h2 id="formTitle">Add department</h2>
+      <form id="deptForm">
+        <label>Name <input id="name" maxlength="80" placeholder="Tandoor" required /></label>
+        <label>Display order <input id="order" type="number" min="0" value="0" /></label>
+        <div class="full">
+          <button class="primary" type="submit" id="saveBtn">Add department</button>
+          <button type="button" id="cancelBtn" hidden>Cancel edit</button>
+          <p class="msg" id="msg"></p>
+        </div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>All departments</h2>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>ORDER</th><th>NAME</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/js/dist/departments.js"></script>
+</body>
+</html>

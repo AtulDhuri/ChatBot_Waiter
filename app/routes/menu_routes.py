@@ -94,6 +94,7 @@ async def get_menu(
                 name=r["name"],
                 description=r["description"],
                 category=r["category"],
+                department=r.get("department"),
                 price=display_price,
                 currency=r["currency"] or "$",
                 available=bool(r.get("available", True)),
@@ -120,7 +121,11 @@ async def get_menu(
         is_public = not session_id and not (request and token_from_request(request))
 
         fingerprint_data = json.dumps(
-            [[r["id"], bool(r.get("available", True))] for r in rows],
+            [
+                [r["id"], bool(r.get("available", True)), r["name"], r["category"],
+                 r.get("department"), str(r["price"]), r["description"]]
+                for r in rows
+            ],
             separators=(",", ":"),
         )
         etag = '"' + hashlib.md5(fingerprint_data.encode()).hexdigest()[:16] + '"'

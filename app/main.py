@@ -25,6 +25,7 @@ from app.routes import (
     auth_routes,
     bill_routes,
     crawl_routes,
+    department_routes,
     events_routes,
     manager_routes,
     menu_routes,
@@ -96,7 +97,7 @@ async def protect_admin_pages(request: Request, call_next):
         "billing.html", "admin.html", "manager.html", "kitchen.html",
         "sales.html", "reports.html", "dishes.html", "categories.html",
         "tables.html", "settings.html", "staff.html", "availability.html",
-        "qr.html",
+        "qr.html", "departments.html",
     }
     page_key = page if page.endswith(".html") else (page + ".html")
     if page_key not in protected:
@@ -228,6 +229,7 @@ app.include_router(auth_routes.router)
 app.include_router(qr_routes.router)
 app.include_router(crawl_routes.router)
 app.include_router(menu_routes.router)
+app.include_router(department_routes.router)
 app.include_router(ask_routes.router)
 app.include_router(bill_routes.router)
 app.include_router(pay_routes.router)

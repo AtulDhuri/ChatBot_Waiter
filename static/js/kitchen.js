@@ -32,6 +32,9 @@
     cancelled: 'Cancelled',
   };
   var ITEM_TERMINAL = { served: true, cancelled: true };
+  // Statuses that get an extra one-tap "Ready" (skip straight to ready).
+  // Preparing already shows "Mark ready" as its normal next step.
+  var ITEM_QUICK_READY = { pending: true, accepted: true, preparing: true };
   var ITEM_CANCELLABLE = { pending: true, accepted: true };
   var ORDER_TERMINAL = { served: true, cancelled: true };
 
@@ -118,14 +121,114 @@
     });
   }
 
+  function bulkStatus(itemIds, status) {
+    return sfetch('/kitchen/items/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_ids: itemIds, status: status }),
+    }).then(function (r) {
+      if (!r.ok) throw new Error('update failed (' + r.status + ')');
+      return r.json();
+    });
+  }
+
+  // ── Instant status changes ────────────────────────────────────────────────
+  // A tap updates the screen immediately (optimistic), then the server is told.
+  //  * overrides[itemId] keeps the new status visible until a poll that STARTED
+  //    after the server confirmed has rendered, so a stale in-flight poll can
+  //    never flip the item back for a moment.
+  //  * itemChain[itemId] sends each item's requests strictly in tap order, so
+  //    "Accept" then "Start cooking" can never reach the server reversed.
+  //  * On failure the override is dropped and the board refetches (reverts).
+  var overrides = {};   // itemId -> { status, doneAt: pollSeq | null }
+  var itemChain = {};   // itemId -> Promise
+  var pollSeq   = 0;
+  var lastOrders = [];
+
+  // Mirror of repository._compute_order_status (order pill/colour only).
+  function computeOrderStatus(statuses) {
+    var nc = statuses.filter(function (s) { return s !== 'cancelled'; });
+    if (!statuses.length) return 'new';
+    if (!nc.length) return 'cancelled';
+    if (nc.every(function (s) { return s === 'served'; })) return 'served';
+    if (nc.indexOf('preparing') >= 0) return 'preparing';
+    var anyServed = nc.indexOf('served') >= 0;
+    var remaining = nc.filter(function (s) { return s !== 'served'; });
+    if (remaining.every(function (s) { return s === 'ready'; })) return anyServed ? 'partially_served' : 'ready';
+    if (remaining.indexOf('ready') >= 0 && !anyServed) return 'preparing';
+    if (anyServed) return 'partially_served';
+    if (nc.indexOf('accepted') >= 0) return 'accepted';
+    return 'new';
+  }
+
+  function effective(o) {
+    if (!(o.order_items && o.order_items.length)) return o;
+    var touched = false;
+    var items = o.order_items.map(function (it) {
+      var ov = overrides[it.id];
+      if (!ov || ov.status === it.status) return it;
+      touched = true;
+      var copy = {};
+      for (var k in it) copy[k] = it[k];
+      copy.status = ov.status;
+      return copy;
+    });
+    if (!touched) return o;
+    var c = {};
+    for (var key in o) c[key] = o[key];
+    c.order_items = items;
+    c.status = computeOrderStatus(items.map(function (it) { return it.status; }));
+    return c;
+  }
+
+  function repaintOrder(orderId) {
+    var raw = lastOrders.filter(function (x) { return String(x.id) === String(orderId); })[0];
+    var old = grid.querySelector("[data-order-id='" + orderId + "']");
+    if (!raw || !old) return;
+    old.parentNode.replaceChild(buildCard(effective(raw)), old);
+  }
+
+  function setItems(order, items, status) {
+    if (!items.length) return;
+    var ids = items.map(function (it) { return it.id; });
+    ids.forEach(function (id) { overrides[id] = { status: status, doneAt: null }; });
+    repaintOrder(order.id);
+
+    var before = Promise.all(ids.map(function (id) { return itemChain[id] || Promise.resolve(); }));
+    var req = before.then(function () {
+      return ids.length === 1 ? patchItem(order.id, ids[0], status) : bulkStatus(ids, status);
+    });
+    var settled = req.then(function () {
+      ids.forEach(function (id) { if (overrides[id] && overrides[id].status === status) overrides[id].doneAt = pollSeq; });
+      if (status === 'ready' && window.DineNotify) {
+        items.forEach(function (it) { window.DineNotify.onItemReady(order, it); });
+      }
+    }, function (e) {
+      ids.forEach(function (id) { if (overrides[id] && overrides[id].status === status) delete overrides[id]; });
+      repaintOrder(order.id);
+      showErr(e);
+    }).then(function () { poll(); });
+    ids.forEach(function (id) {
+      itemChain[id] = settled;
+      settled.then(function () { if (itemChain[id] === settled) delete itemChain[id]; });
+    });
+  }
+
   function groupKey(o)   { return o.order_type === 'takeaway' ? '__takeaway__' : (o.table_number || '-'); }
   function groupLabel(o) { return o.order_type === 'takeaway' ? '\uD83E\uDD61 Takeaway' : 'Table ' + o.table_number; }
 
   // ── Notification integration ──────────────────────────────────────────────
   var _firstRender = true;
 
-  function render(orders) {
+  function render(orders, gen) {
     errEl.textContent = '';
+    lastOrders = orders || [];
+    // Drop overrides the server has confirmed AND this (newer) poll reflects.
+    Object.keys(overrides).forEach(function (id) {
+      var ov = overrides[id];
+      if (ov.doneAt !== null && gen > ov.doneAt) delete overrides[id];
+    });
+    orders = lastOrders.map(effective);
 
     var notify = window.DineNotify;
 
@@ -222,14 +325,18 @@
         var bulk = document.createElement('button');
         bulk.className = 'b-advance-all';
         bulk.textContent = ITEM_NEXT_LABEL[from] + ' all' + (targets.length > 1 ? ' (' + targets.length + ')' : '');
-        bulk.onclick = function () {
-          lock(Promise.all(targets.map(function (it) {
-            return patchItem(o.id, it.id, ITEM_NEXT[from]).then(function () {
-              if (ITEM_NEXT[from] === 'ready' && window.DineNotify) window.DineNotify.onItemReady(o, it);
-            });
-          })));
-        };
+        bulk.onclick = function () { setItems(o, targets, ITEM_NEXT[from]); };
         actions.appendChild(bulk);
+
+        // One tap: every not-yet-ready item straight to Ready (waiter pickup).
+        var toReady = orderItems(o).filter(function (it) { return ITEM_QUICK_READY[it.status || 'pending']; });
+        if (toReady.length && ITEM_NEXT[from] !== 'ready') {
+          var readyAll = document.createElement('button');
+          readyAll.className = 'b-ready-all';
+          readyAll.textContent = 'Ready all' + (toReady.length > 1 ? ' (' + toReady.length + ')' : '');
+          readyAll.onclick = function () { setItems(o, toReady, 'ready'); };
+          actions.appendChild(readyAll);
+        }
       }
       var cancelAll = document.createElement('button');
       cancelAll.className = 'b-cancel-order';
@@ -261,6 +368,9 @@
       var actionLabel = ITEM_NEXT_LABEL[status] || ('Mark ' + next);
       if (next) {
         controls += "<button class='item-advance' data-item-id='" + esc(it.id) + "' data-next='" + esc(next) + "' aria-label='" + esc(actionLabel) + "'>" + esc(actionLabel) + '</button>';
+        if (next !== 'ready' && ITEM_QUICK_READY[status]) {
+          controls += "<button class='item-advance item-quick-ready' data-item-id='" + esc(it.id) + "' data-next='ready' aria-label='Mark ready now'>Ready</button>";
+        }
       } else if (isTerminal) {
         controls += "<span class='item-terminal'>" + esc(ITEM_STATUS_LABEL[status]) + '</span>';
       }
@@ -292,12 +402,7 @@
         var itemId = btn.getAttribute('data-item-id');
         var next   = btn.getAttribute('data-next');
         var item   = items.find(function (it) { return String(it.id) === itemId; });
-        var promise = patchItem(orderId, itemId, next).then(function () {
-          if (next === 'ready' && window.DineNotify && item) {
-            window.DineNotify.onItemReady(order, item);
-          }
-        });
-        lock(promise, btn.closest('.item-row') || btn.parentNode);
+        if (item) setItems(order, [item], next);
       };
     });
     Array.prototype.forEach.call(card.querySelectorAll('button.item-cancel'), function (btn) {
@@ -319,9 +424,10 @@
     if (document.hidden) return Promise.resolve();
     if (pollInFlight) { pollQueued = true; return Promise.resolve(); }
     pollInFlight = true;
+    var gen = ++pollSeq;
     return sfetch('/orders?restaurant=' + encodeURIComponent(restaurant()) + '&active_only=true')
       .then(function (r) { if (!r.ok) throw new Error('could not load orders'); return r.json(); })
-      .then(render)
+      .then(function (orders) { render(orders, gen); })
       .catch(showErr)
       .then(function () {
         pollInFlight = false;

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DineOS Menu Items</title>
+  <link rel="stylesheet" href="/css/common.css" />
+  <link rel="stylesheet" href="/css/settings.css" />
+</head>
+<body>
+  <script src="/js/admin-header.js"></script>
+  <main class="wrap">
+    <header class="top">
+      <div><h1>Menu items</h1><p>Add a dish or edit its category, department and price.</p></div>
+    </header>
+    <section class="card">
+      <h2 id="formTitle">Add menu item</h2>
+      <form id="itemForm">
+        <label>Name <input id="name" maxlength="200" placeholder="Butter Naan" required /></label>
+        <label>Price <input id="price" type="number" min="0" step="0.01" placeholder="40" required /></label>
+        <label>Category <input id="category" maxlength="120" placeholder="Breads" required /></label>
+        <label>Department <input id="department" maxlength="120" list="deptList" placeholder="Tandoor" required /></label>
+        <datalist id="deptList"></datalist>
+        <label class="full">Description <input id="description" maxlength="1000" placeholder="Optional" /></label>
+        <div class="full">
+          <button class="primary" type="submit" id="saveBtn">Add item</button>
+          <button type="button" id="cancelBtn" hidden>Cancel edit</button>
+          <p class="msg" id="msg"></p>
+        </div>
+      </form>
+    </section>
+    <section class="card">
+      <h2>All items</h2>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>NAME</th><th>CATEGORY</th><th>DEPARTMENT</th><th>PRICE</th><th>ACTIONS</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/js/dist/dishes.js"></script>
+</body>
+</html>

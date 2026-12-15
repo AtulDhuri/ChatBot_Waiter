@@ -315,6 +315,72 @@ async def clear_menu_items(session: AsyncSession, restaurant_id: int) -> None:
     invalidate_menu_cache(restaurant_id)
 
 
+def _department_for(it: Dict[str, Any]) -> str:
+    """Exactly one department per dish: explicit value, else category, else General."""
+    for key in ("department", "category"):
+        val = (it.get(key) or "").strip()
+        if val:
+            return val
+    return "General"
+
+
+async def create_menu_item(
+    session: AsyncSession, restaurant_id: int, item: Dict[str, Any], currency: str
+) -> Dict[str, Any]:
+    row = (
+        await session.execute(
+            text(
+                """
+                INSERT INTO menu_items
+                    (restaurant_id, name, description, category, department, price, currency)
+                VALUES (:rid, :name, :description, :category, :department, :price, :currency)
+                RETURNING id
+                """
+            ),
+            {
+                "rid": restaurant_id,
+                "name": item["name"],
+                "description": item.get("description"),
+                "category": item.get("category"),
+                "department": _department_for(item),
+                "price": item.get("price"),
+                "currency": currency,
+            },
+        )
+    ).mappings().first()
+    invalidate_menu_cache(restaurant_id)
+    return {"id": row["id"]}
+
+
+async def update_menu_item(
+    session: AsyncSession, restaurant_id: int, item_id: int, item: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    row = (
+        await session.execute(
+            text(
+                """
+                UPDATE menu_items
+                   SET name = :name, description = :description,
+                       category = :category, department = :department, price = :price
+                 WHERE id = :id AND restaurant_id = :rid
+                RETURNING id
+                """
+            ),
+            {
+                "id": item_id,
+                "rid": restaurant_id,
+                "name": item["name"],
+                "description": item.get("description"),
+                "category": item.get("category"),
+                "department": _department_for(item),
+                "price": item.get("price"),
+            },
+        )
+    ).mappings().first()
+    invalidate_menu_cache(restaurant_id)
+    return dict(row) if row else None
+
+
 async def insert_menu_items(
     session: AsyncSession, restaurant_id: int, items: List[Dict[str, Any]]
 ) -> int:
@@ -334,6 +400,7 @@ async def insert_menu_items(
                 "name": it.get("name"),
                 "description": it.get("description"),
                 "category": it.get("category"),
+                "department": _department_for(it),
                 "price": it.get("price"),
                 "currency": it.get("currency", "$"),
                 "zone_prices": json.dumps(zone_prices),
@@ -345,9 +412,9 @@ async def insert_menu_items(
         text(
             """
             INSERT INTO menu_items
-                (restaurant_id, name, description, category, price,
+                (restaurant_id, name, description, category, department, price,
                  currency, zone_prices, available)
-            VALUES (:rid, :name, :description, :category, :price,
+            VALUES (:rid, :name, :description, :category, :department, :price,
                     :currency, CAST(:zone_prices AS JSONB), :available)
             """
         ),
@@ -369,8 +436,10 @@ async def get_menu_items(
         await session.execute(
             text(
                 """
-                SELECT id, name, description, category, price, currency,
-                       zone_prices, available
+                SELECT id, name, description, category,
+                       COALESCE(NULLIF(btrim(department), ''),
+                                NULLIF(btrim(category), ''), 'General') AS department,
+                       price, currency, zone_prices, available
                 FROM menu_items
                 WHERE restaurant_id = :rid
                 ORDER BY category NULLS LAST, name
@@ -820,6 +889,9 @@ ALL_ORDER_STATUSES = ("new", "accepted", "preparing", "ready", "partially_served
 # Items that still require kitchen work (not served, not cancelled).
 KITCHEN_ACTIVE_ITEM_STATUSES = (ITEM_PENDING, ITEM_ACCEPTED, ITEM_PREPARING, ITEM_READY)
 
+# Production View: only work the chef still has to cook (ready/served/cancelled excluded).
+PRODUCTION_ITEM_STATUSES = (ITEM_PENDING, ITEM_ACCEPTED, ITEM_PREPARING)
+
 # Per-item refund-policy keys.
 REFUND_POLICY_KEY = "refund_policy"
 
@@ -1039,6 +1111,185 @@ async def get_order_items_by_status(
     return [dict(r) for r in rows]
 
 
+async def get_production_summary(
+    session: AsyncSession, restaurant_id: int
+) -> Dict[str, Any]:
+    """Read-only: active order-item quantities summed per dish, grouped by department.
+
+    "Active" means still to be cooked: pending, accepted or preparing
+    (ready, served and cancelled are excluded). The department comes from the menu item, matched by id and
+    falling back to name (a menu re-upload nulls order_items.menu_item_id).
+    Dishes with no menu match land under 'General'.
+    """
+    params: Dict[str, Any] = {"rid": restaurant_id}
+    keys = []
+    for i, s in enumerate(PRODUCTION_ITEM_STATUSES):
+        params[f"s{i}"] = s
+        keys.append(f":s{i}")
+    rows = (
+        await session.execute(
+            text(
+                f"""
+                SELECT oi.id, oi.name, oi.quantity, o.table_number, o.order_type, o.order_no,
+                       COALESCE(oi.created_at, o.created_at) AS placed_at,
+                       COALESCE(NULLIF(btrim(mi.department), ''),
+                                NULLIF(btrim(mi.category), ''), 'General') AS department
+                FROM order_items oi
+                JOIN orders o ON o.id = oi.order_id
+                LEFT JOIN LATERAL (
+                    SELECT m.department, m.category FROM menu_items m
+                    WHERE m.restaurant_id = oi.restaurant_id
+                      AND (m.id = oi.menu_item_id OR lower(m.name) = lower(oi.name))
+                    ORDER BY (m.id = oi.menu_item_id) DESC NULLS LAST
+                    LIMIT 1
+                ) mi ON true
+                WHERE oi.restaurant_id = :rid
+                  AND oi.status IN ({', '.join(keys)})
+                """
+            ),
+            params,
+        )
+    ).mappings().all()
+
+    depts: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        qty = int(r["quantity"] or 0)
+        if qty <= 0:
+            continue
+        dept = depts.setdefault(r["department"], {"department": r["department"], "items": {}})
+        item = dept["items"].setdefault(
+            (r["name"] or "").strip().lower(),
+            {"name": r["name"], "quantity": 0, "ready_quantity": 0, "lines": []},
+        )
+        item["quantity"] += qty
+        # One entry per order line, each with its own placed time (lines are
+        # never merged, so two orders from one table show separately).
+        item["lines"].append(
+            {
+                "item_id": r["id"],
+                "label": "Takeaway" if r["order_type"] == "takeaway" else f"Table {r['table_number']}",
+                "order_no": r["order_no"],
+                "quantity": qty,
+                "since": r["placed_at"],
+            }
+        )
+
+    # Ready inventory: shown beside pending, never subtracted from it (no
+    # allocation yet). Dishes with ready stock but no open orders still show.
+    ready_rows = (
+        await session.execute(
+            text(
+                """
+                SELECT ri.item_key, ri.name, ri.ready_qty,
+                       COALESCE(NULLIF(btrim(mi.department), ''),
+                                NULLIF(btrim(mi.category), ''), 'General') AS department
+                FROM ready_inventory ri
+                LEFT JOIN LATERAL (
+                    SELECT m.department, m.category FROM menu_items m
+                    WHERE m.restaurant_id = ri.restaurant_id
+                      AND lower(btrim(m.name)) = ri.item_key
+                    LIMIT 1
+                ) mi ON true
+                WHERE ri.restaurant_id = :rid AND ri.ready_qty > 0
+                """
+            ),
+            {"rid": restaurant_id},
+        )
+    ).mappings().all()
+    for r in ready_rows:
+        dept = depts.setdefault(r["department"], {"department": r["department"], "items": {}})
+        item = dept["items"].setdefault(
+            r["item_key"],
+            {"name": r["name"], "quantity": 0, "ready_quantity": 0, "lines": []},
+        )
+        item["ready_quantity"] = int(r["ready_qty"])
+
+    out = []
+    for d in sorted(depts.values(), key=lambda d: d["department"].lower()):
+        items = []
+        for it in d["items"].values():
+            lines = sorted(it["lines"], key=lambda ln: (ln["since"], ln["item_id"]))
+            items.append(
+                {
+                    "name": it["name"],
+                    # Remaining to cook = ordered minus ready stock, never below 0.
+                    # Display-level netting only: ready units are not assigned to
+                    # specific orders, so the per-line `sources` stay as ordered.
+                    "quantity": max(0, it["quantity"] - it["ready_quantity"]),
+                    "pending_quantity": max(0, it["quantity"] - it["ready_quantity"]),
+                    "ordered_quantity": it["quantity"],
+                    "ready_quantity": it["ready_quantity"],
+                    # Oldest active order line of this dish: what to cook first.
+                    "oldest_at": lines[0]["since"].isoformat() if lines else None,
+                    "sources": [
+                        {
+                            "item_id": ln["item_id"],
+                            "label": ln["label"],
+                            "order_no": ln["order_no"],
+                            "quantity": ln["quantity"],
+                            "since": ln["since"].isoformat(),
+                        }
+                        for ln in lines
+                    ],
+                }
+            )
+        # Oldest waiting dish first; dishes with only ready stock go last.
+        items.sort(key=lambda it: (it["oldest_at"] is None, it["oldest_at"] or "", (it["name"] or "").lower()))
+        out.append(
+            {
+                "department": d["department"],
+                "total_quantity": sum(it["pending_quantity"] for it in items),
+                "ready_total_quantity": sum(it["ready_quantity"] for it in items),
+                "items": items,
+            }
+        )
+    return {
+        "departments": out,
+        "total_quantity": sum(d["total_quantity"] for d in out),
+        "ready_total_quantity": sum(d["ready_total_quantity"] for d in out),
+    }
+
+
+async def adjust_ready_inventory(
+    session: AsyncSession, restaurant_id: int, name: str, delta: int
+) -> Optional[Dict[str, Any]]:
+    """Add ``delta`` to a dish's ready count (negative = correction, floors at 0).
+
+    The dish must exist on the restaurant's menu; returns None otherwise.
+    Tracking only: nothing else (orders, item statuses) is changed.
+    """
+    key = (name or "").strip().lower()
+    menu = (
+        await session.execute(
+            text(
+                "SELECT name FROM menu_items WHERE restaurant_id = :rid "
+                "AND lower(btrim(name)) = :k LIMIT 1"
+            ),
+            {"rid": restaurant_id, "k": key},
+        )
+    ).mappings().first()
+    if menu is None:
+        return None
+    row = (
+        await session.execute(
+            text(
+                """
+                INSERT INTO ready_inventory (restaurant_id, item_key, name, ready_qty)
+                VALUES (:rid, :k, :name, GREATEST(0, :d))
+                ON CONFLICT (restaurant_id, item_key) DO UPDATE
+                    SET ready_qty = GREATEST(0, ready_inventory.ready_qty + :d),
+                        name = EXCLUDED.name, updated_at = now()
+                RETURNING name, ready_qty
+                """
+            ),
+            # Same key convention as the order-item aggregation (canonical name).
+            {"rid": restaurant_id, "k": menu["name"].strip().lower(),
+             "name": menu["name"], "d": delta},
+        )
+    ).mappings().first()
+    return {"name": row["name"], "ready_quantity": int(row["ready_qty"])}
+
+
 async def update_item_status(
     session: AsyncSession,
     order_item_id: int,
@@ -1046,91 +1297,101 @@ async def update_item_status(
     changed_by: Optional[int] = None,
     changed_by_role: Optional[str] = None,
     reason: Optional[str] = None,
+    order_id: Optional[int] = None,
+    restaurant_id: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Transition a single order item to a new status.
 
-    Records the previous status, writes an item_status_history row, then
-    recomputes the parent order's status (and total) from its item statuses.
-    Returns the updated order_item row, or None when not found.
+    Records the previous status, writes an item_status_history row, uses up
+    ready stock when the item leaves the to-cook set, then recomputes the
+    parent order's status (and total) from its item statuses.
+
+    ``order_id`` / ``restaurant_id`` (optional) restrict which row may change,
+    so the route doesn't need a separate ownership lookup first.
+
+    Returns the updated row. When nothing changed (not found, outside the
+    given scope, already in ``new_status``, terminal, or a simultaneous tap
+    won) returns the current row, or None if it doesn't exist, with no side
+    effects.
     """
     if new_status not in ALL_ITEM_STATUSES:
         raise ValueError(f"Unknown item status: {new_status}")
 
-    row = (
-        await session.execute(
-            text(
-                """
-                SELECT oi.id, oi.order_id, oi.restaurant_id, oi.status
-                FROM order_items oi
-                WHERE oi.id = :id
-                """
-            ),
-            {"id": order_item_id},
-        )
-    ).mappings().first()
-    if not row:
-        return None
-
-    old_status = row["status"]
-    if old_status == new_status:
-        # No-op: still return the item without writing duplicate history.
-        return dict(row)
-
-    # Block forward progress out of terminal states.
-    if old_status in TERMINAL_ITEM_STATUSES:
-        return dict(row)
-
+    consumes = new_status in (ITEM_READY, ITEM_SERVED)
+    # ONE atomic statement for the status change, ready-stock use and the
+    # audit row (data-modifying CTEs all run, in one round trip):
+    #  * SET sees the pre-update row, so previous_status = the old status.
+    #  * The WHERE clause is the guard: of two simultaneous taps only the
+    #    first matches; the second finds the row changed and gets 0 rows, so
+    #    stock and history are never applied twice.
     updated = (
         await session.execute(
             text(
-                """
-                UPDATE order_items
-                SET status = :new_status,
-                    previous_status = :old_status,
-                    updated_at = now()
-                WHERE id = :id
-                RETURNING id, order_id, restaurant_id, menu_item_id, name, price,
-                          quantity, line_total, instructions, status,
-                          previous_status, cancelled_at, cancelled_by,
-                          cancel_reason, created_at, updated_at
+                f"""
+                WITH upd AS (
+                    UPDATE order_items
+                    SET previous_status = status,
+                        status = :new_status,
+                        updated_at = now()
+                    WHERE id = :id
+                      AND status <> :new_status
+                      AND status NOT IN ('served', 'cancelled')
+                      AND (CAST(:oid AS INTEGER) IS NULL OR order_id = CAST(:oid AS INTEGER))
+                      AND (CAST(:rid AS INTEGER) IS NULL OR restaurant_id = CAST(:rid AS INTEGER))
+                    RETURNING id, order_id, restaurant_id, menu_item_id, name, price,
+                              quantity, line_total, instructions, status,
+                              previous_status, cancelled_at, cancelled_by,
+                              cancel_reason, created_at, updated_at
+                ),
+                inv AS (
+                    UPDATE ready_inventory ri
+                       SET ready_qty = GREATEST(0, ri.ready_qty - upd.quantity),
+                           updated_at = now()
+                      FROM upd
+                     WHERE {'true' if consumes else 'false'}
+                       AND upd.previous_status IN ('pending', 'accepted', 'preparing')
+                       AND ri.restaurant_id = upd.restaurant_id
+                       AND ri.item_key = lower(btrim(upd.name))
+                       AND ri.ready_qty > 0
+                ),
+                hist AS (
+                    INSERT INTO item_status_history
+                        (order_item_id, order_id, restaurant_id, from_status, to_status,
+                         changed_by, changed_by_role, reason, metadata, created_at)
+                    SELECT id, order_id, restaurant_id, previous_status, :new_status,
+                           :changed_by, :changed_by_role, :reason, '{{}}'::jsonb, now()
+                    FROM upd
+                )
+                SELECT * FROM upd
                 """
             ),
-            {"new_status": new_status, "old_status": old_status, "id": order_item_id},
+            {
+                "new_status": new_status,
+                "id": order_item_id,
+                "oid": order_id,
+                "rid": restaurant_id,
+                "changed_by": changed_by,
+                "changed_by_role": changed_by_role,
+                "reason": reason,
+            },
         )
     ).mappings().first()
-    item = dict(updated) if updated else {}
+    if updated is None:
+        return await get_order_item(session, order_item_id)
+    item = dict(updated)
+    await _refresh_order_from_items(session, item["order_id"], item["restaurant_id"])
+    return item
 
-    # Audit history.
-    await session.execute(
-        text(
-            """
-            INSERT INTO item_status_history
-                (order_item_id, order_id, restaurant_id, from_status, to_status,
-                 changed_by, changed_by_role, reason, metadata, created_at)
-            VALUES
-                (:item_id, :order_id, :rid, :from_status, :to_status,
-                 :changed_by, :changed_by_role, :reason, CAST(:metadata AS JSONB), now())
-            """
-        ),
-        {
-            "item_id": order_item_id,
-            "order_id": row["order_id"],
-            "rid": row["restaurant_id"],
-            "from_status": old_status,
-            "to_status": new_status,
-            "changed_by": changed_by,
-            "changed_by_role": changed_by_role,
-            "reason": reason,
-            "metadata": json.dumps({}),
-        },
-    )
 
-    # Recompute parent order status from all its item statuses + adjust total.
-    await _lock_order(session, row["order_id"])
-    items = await get_order_items(session, row["order_id"])
+async def _refresh_order_from_items(
+    session: AsyncSession, order_id: int, restaurant_id: int
+) -> None:
+    """Recompute the parent order's status and totals from its item statuses."""
+    await _lock_order(session, order_id)
+    items = await get_order_items(session, order_id)
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = _recompute_order_total(restaurant_id, items)
 
     await session.execute(
         text(
@@ -1148,10 +1409,108 @@ async def update_item_status(
             "tax": tax,
             "total": total,
             "breakdown": json.dumps(breakdown),
-            "oid": row["order_id"],
+            "oid": order_id,
         },
     )
-    return item
+
+
+async def bulk_update_item_status(
+    session: AsyncSession,
+    restaurant_id: int,
+    item_ids: List[int],
+    new_status: str,
+    changed_by: Optional[int] = None,
+    changed_by_role: Optional[str] = None,
+    reason: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Move many items to ``new_status`` in one transaction (set-based).
+
+    Items that are terminal, already in ``new_status``, or from another
+    restaurant are skipped. Same side effects as ``update_item_status``
+    (history, ready-stock use, order recompute) but with a handful of queries
+    instead of ~7 per item, and no parallel requests fighting over the same
+    order rows. Rows are locked in id order so two batches cannot deadlock.
+    """
+    if new_status not in ALL_ITEM_STATUSES or new_status == ITEM_CANCELLED:
+        raise ValueError(f"Unsupported bulk status: {new_status}")
+    if not item_ids:
+        return []
+    rows = (
+        await session.execute(
+            text(
+                """
+                UPDATE order_items
+                SET previous_status = status, status = :new_status, updated_at = now()
+                WHERE id IN (
+                    SELECT id FROM order_items
+                    WHERE id = ANY(:ids) AND restaurant_id = :rid
+                      AND status NOT IN ('served', 'cancelled')
+                      AND status <> :new_status
+                    ORDER BY id
+                    FOR UPDATE
+                )
+                RETURNING id, order_id, restaurant_id, menu_item_id, name, price,
+                          quantity, line_total, instructions, status,
+                          previous_status, cancelled_at, cancelled_by,
+                          cancel_reason, created_at, updated_at
+                """
+            ),
+            {"new_status": new_status, "ids": list(item_ids), "rid": restaurant_id},
+        )
+    ).mappings().all()
+    updated = [dict(r) for r in rows]
+    if not updated:
+        return []
+
+    await session.execute(
+        text(
+            """
+            INSERT INTO item_status_history
+                (order_item_id, order_id, restaurant_id, from_status, to_status,
+                 changed_by, changed_by_role, reason, metadata, created_at)
+            VALUES
+                (:item_id, :order_id, :rid, :from_status, :to_status,
+                 :changed_by, :changed_by_role, :reason, CAST(:metadata AS JSONB), now())
+            """
+        ),
+        [
+            {
+                "item_id": u["id"],
+                "order_id": u["order_id"],
+                "rid": restaurant_id,
+                "from_status": u["previous_status"],
+                "to_status": new_status,
+                "changed_by": changed_by,
+                "changed_by_role": changed_by_role,
+                "reason": reason,
+                "metadata": json.dumps({}),
+            }
+            for u in updated
+        ],
+    )
+
+    if new_status in (ITEM_READY, ITEM_SERVED):
+        used: Dict[str, int] = {}
+        for u in updated:
+            if u["previous_status"] in PRODUCTION_ITEM_STATUSES:
+                key = (u["name"] or "").strip().lower()
+                if key:
+                    used[key] = used.get(key, 0) + int(u["quantity"] or 0)
+        if used:
+            await session.execute(
+                text(
+                    """
+                    UPDATE ready_inventory
+                       SET ready_qty = GREATEST(0, ready_qty - :q), updated_at = now()
+                     WHERE restaurant_id = :rid AND item_key = :k AND ready_qty > 0
+                    """
+                ),
+                [{"rid": restaurant_id, "k": k, "q": q} for k, q in sorted(used.items())],
+            )
+
+    for order_id in sorted({u["order_id"] for u in updated}):
+        await _refresh_order_from_items(session, order_id, restaurant_id)
+    return updated
 
 
 async def cancel_item(
@@ -2214,3 +2573,73 @@ async def get_order_items_for_orders(
         grouped.setdefault(row["order_id"], []).append(dict(row))
     return grouped
 
+
+
+# ---- Departments (master data) ------------------------------------------
+
+_DEPT_COLS = "id, restaurant_id, name, display_order, is_active, created_at"
+
+
+async def list_departments(
+    session: AsyncSession, restaurant_id: int, include_inactive: bool = True
+) -> List[Dict[str, Any]]:
+    rows = (
+        await session.execute(
+            text(
+                f"SELECT {_DEPT_COLS} FROM departments WHERE restaurant_id = :rid "
+                + ("" if include_inactive else "AND is_active ")
+                + "ORDER BY display_order, lower(name)"
+            ),
+            {"rid": restaurant_id},
+        )
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def create_department(
+    session: AsyncSession, restaurant_id: int, name: str, display_order: int
+) -> Dict[str, Any]:
+    row = (
+        await session.execute(
+            text(
+                f"INSERT INTO departments (restaurant_id, name, display_order) "
+                f"VALUES (:rid, :name, :ord) RETURNING {_DEPT_COLS}"
+            ),
+            {"rid": restaurant_id, "name": name, "ord": display_order},
+        )
+    ).mappings().first()
+    return dict(row)
+
+
+async def update_department(
+    session: AsyncSession,
+    restaurant_id: int,
+    dept_id: int,
+    name: str,
+    display_order: int,
+) -> Optional[Dict[str, Any]]:
+    row = (
+        await session.execute(
+            text(
+                f"UPDATE departments SET name = :name, display_order = :ord "
+                f"WHERE id = :id AND restaurant_id = :rid RETURNING {_DEPT_COLS}"
+            ),
+            {"id": dept_id, "rid": restaurant_id, "name": name, "ord": display_order},
+        )
+    ).mappings().first()
+    return dict(row) if row else None
+
+
+async def set_department_active(
+    session: AsyncSession, restaurant_id: int, dept_id: int, is_active: bool
+) -> Optional[Dict[str, Any]]:
+    row = (
+        await session.execute(
+            text(
+                f"UPDATE departments SET is_active = :a "
+                f"WHERE id = :id AND restaurant_id = :rid RETURNING {_DEPT_COLS}"
+            ),
+            {"id": dept_id, "rid": restaurant_id, "a": is_active},
+        )
+    ).mappings().first()
+    return dict(row) if row else None

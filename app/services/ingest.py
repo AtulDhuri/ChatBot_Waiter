@@ -144,6 +144,8 @@ async def ingest_menu_json(
             "name": it.get("name"),
             "description": it.get("description"),
             "category": it.get("category"),
+            # Optional; blank falls back to category in repo.insert_menu_items.
+            "department": it.get("department"),
             "price": it.get("price_inr", it.get("price")),
             "currency": cur,
             # Per-zone price overrides {zone: price}; empty = base price only.

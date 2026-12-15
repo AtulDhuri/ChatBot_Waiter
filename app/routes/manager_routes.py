@@ -31,6 +31,7 @@ from app.schemas import (
     TableUpsertRequest,
     TableZone,
     MenuAvailabilityUpdate,
+    MenuItemUpsert,
 )
 from app.services import billing, security
 
@@ -79,6 +80,7 @@ async def admin_setup_data(
             "name":        r["name"],
             "description": r["description"],
             "category":    r["category"] or "General",
+            "department":  r.get("department") or r["category"] or "General",
             "price":       float(r["price"]) if r["price"] is not None else 0,
             "zone_prices": dict(r.get("zone_prices") or {}),
             "available":   bool(r.get("available", True)),
@@ -371,6 +373,55 @@ async def manager_upsert_table(
     return TableZone(
         id=row["id"], table_number=row["table_number"], zone=row["zone"]
     )
+
+
+# ---- Dish create / edit ---------------------------------------------------
+
+def _item_fields(body: MenuItemUpsert) -> Dict[str, Any]:
+    return {
+        "name": " ".join(body.name.split()),
+        "category": " ".join(body.category.split()),
+        "department": " ".join(body.department.split()),
+        "description": (body.description or "").strip() or None,
+        "price": body.price,
+    }
+
+
+@router.post("/menu", status_code=201)
+async def manager_create_item(
+    body: MenuItemUpsert,
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Add one dish (with its department) without re-uploading the menu."""
+    rest = await _resolve_restaurant(db, restaurant, _principal)
+    fields = _item_fields(body)
+    if not fields["name"] or not fields["category"] or not fields["department"]:
+        raise HTTPException(status_code=422, detail="Name, category and department are required.")
+    created = await repo.create_menu_item(
+        db, rest["id"], fields, settings.currency
+    )
+    return {"id": created["id"], **fields}
+
+
+@router.put("/menu/{item_id}")
+async def manager_update_item(
+    item_id: int,
+    body: MenuItemUpsert,
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Edit a dish's name, category, department, description and base price."""
+    rest = await _resolve_restaurant(db, restaurant, _principal)
+    fields = _item_fields(body)
+    if not fields["name"] or not fields["category"] or not fields["department"]:
+        raise HTTPException(status_code=422, detail="Name, category and department are required.")
+    updated = await repo.update_menu_item(db, rest["id"], item_id, fields)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Menu item not found.")
+    return {"id": item_id, **fields}
 
 
 # ---- Dish availability ---------------------------------------------------

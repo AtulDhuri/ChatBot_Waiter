@@ -55,6 +55,10 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://postgres:postgres@localhost:5432/waiter",
         validation_alias=AliasChoices("DATABASE_URL", "database_url"),
     )
+    # Keep persistent connections to the Supabase pooler (default). Opening a
+    # fresh TLS connection per request costs ~1-4 s. Set DB_NULLPOOL=true to
+    # go back to one new connection per request.
+    db_nullpool: bool = Field(default=False, validation_alias="DB_NULLPOOL")
 
     # OpenAI / LLM
     openai_api_key: str = Field(default="", validation_alias="OPENAI_API_KEY")
@@ -244,7 +248,16 @@ class Settings(BaseSettings):
         It does not support prepared statements, which asyncpg uses by
         default. We detect it so the engine can disable statement caching.
         """
-        return "pooler.supabase.com" in self.database_url or ":6543" in self.database_url
+        # Session mode on the same host (port 5432) DOES support prepared
+        # statements, so only the transaction-mode port counts here.
+        return ":6543" in self.database_url
+
+    @property
+    def is_supabase_session_pooler(self) -> bool:
+        """Supabase session pooler: same host, port 5432. Prepared statements
+        work, but each client connection holds a server slot, so the app's
+        own pool is kept small."""
+        return "pooler.supabase.com" in self.database_url and not self.is_supabase_pooler
 
     @property
     def db_requires_ssl(self) -> bool:

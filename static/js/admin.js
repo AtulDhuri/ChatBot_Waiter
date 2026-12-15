@@ -483,6 +483,8 @@ function parseCsvText(text) {
 
       var item = {
         _category: category,
+        // Optional column: old files have none; blank falls back to category.
+        _department: obj['department'] || category,
         name: name,
         description: obj['description'] || null,
         weight_gms: obj['weight_gms'] ? (parseFloat(obj['weight_gms']) || null) : null,
@@ -562,7 +564,7 @@ function renderMenuPreview(headers, dataRows) {
 // ── CSV Template Download ──
 function downloadCsvTemplate() {
   var zoneCols = zones.map(function(z) { return 'zone_' + z.name; });
-  var headers = ['category','name','description','weight_gms','calories_kcal','price']
+  var headers = ['category','department','name','description','weight_gms','calories_kcal','price']
     .concat(zoneCols).concat(['available','variants']);
 
   // ── Sample data: all categories and items from the reference menu ──
@@ -643,11 +645,34 @@ function downloadCsvTemplate() {
     {cat:'Desserts',name:'Vegan Hazelnut Chocolate Cake',desc:'Vegan biscuit, hazelnut dark chocolate mousse',wt:174,cal:792.95,price:1000,zones:{'Non-AC':1000,'AC':1100,'Outdoor':1050,'VIP':1250},avail:true,variants:''}
   ];
 
+
+  // Department (kitchen section) for each sample dish: category default,
+  // with dish-level overrides where a dish is cooked at another station.
+  var DEPT_BY_CATEGORY = {
+    'All Day Breakfast': 'Breakfast',
+    'Sharing Plates & Starters': 'Starters',
+    'Parsi Specials': 'Main Course',
+    'Nostalgic Shamiana': 'Main Course',
+    'Comfort Mains': 'Main Course',
+    'International Grills': 'Grill',
+    'Desserts': 'Dessert'
+  };
+  var DEPT_BY_DISH = {
+    'Vietnamese Pho': 'Soup',
+    "Memsahib's Chicken Broth": 'Soup',
+    'Jimikand aur Shinghade Ke Kebab': 'Tandoor',
+    'Jaitooni Pudina Paneer Tikka': 'Tandoor',
+    'Ajwaini Chicken Tikka': 'Tandoor',
+    'Kasundi Salmon Tikka': 'Tandoor'
+  };
+  function deptFor(item) { return DEPT_BY_DISH[item.name] || DEPT_BY_CATEGORY[item.cat] || item.cat; }
+
   var csvLines = [headers.map(csvQ).join(',')];
 
   sampleData.forEach(function(item) {
     var row = [
       item.cat,
+      deptFor(item),
       item.name,
       item.desc,
       item.wt === '' ? '' : item.wt,
@@ -828,6 +853,7 @@ function loadRestaurantData() {
         menuItems = items.map(function(it) {
           return {
             _category:     it.category || 'General',
+            _department:   it.department || it.category || 'General',
             name:          it.name,
             description:   it.description || null,
             weight_gms:    null,
@@ -839,9 +865,9 @@ function loadRestaurantData() {
         });
         mCount.textContent    = menuItems.length;
         mBanner.style.display = 'block';
-        var headers     = ['category', 'name', 'description', 'price', 'available'];
+        var headers     = ['category', 'department', 'name', 'description', 'price', 'available'];
         var previewRows = menuItems.slice(0, 10).map(function(it) {
-          return [it._category, it.name, it.description || '', it.price, it.available ? 'true' : 'false'];
+          return [it._category, it._department, it.name, it.description || '', it.price, it.available ? 'true' : 'false'];
         });
         renderMenuPreview(headers, previewRows);
         var statusEl = document.getElementById('menuStatus');
@@ -1044,6 +1070,7 @@ function buildPayload() {
     if (!catMap[item._category]) catMap[item._category] = [];
     var entry = {
       name:          item.name,
+      department:    item._department || item._category,
       description:   item.description,
       weight_gms:    item.weight_gms,
       calories_kcal: item.calories_kcal,

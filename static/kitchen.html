@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>DineOS — Kitchen Display</title>
     <link rel="stylesheet" href="/css/common.css" />
-    <link rel="stylesheet" href="/css/kitchen.css?v=3" />
+    <link rel="stylesheet" href="/css/kitchen.css?v=9" />
     <link rel="stylesheet" href="/css/notify.css" />
   </head>
   <body data-portal="kitchen">
@@ -13,6 +13,10 @@
     <header>
       <h1>🍳 Kitchen Display</h1>
       <span class="tbl"><span class="dot"></span><span id="live">live</span></span>
+      <div class="view-toggle" role="group" aria-label="Kitchen view">
+        <button id="viewKot" type="button" class="active" aria-pressed="true">KOT View</button>
+        <button id="viewProd" type="button" aria-pressed="false">Production View</button>
+      </div>
       <div class="spacer"></div>
       <label class="tbl manager-only">Restaurant
         <input id="restaurant" type="text" value="demo" />
@@ -29,11 +33,13 @@
     <div id="empty" class="empty" style="display:none">
       No active orders. New orders appear here automatically.
     </div>
+    <div id="production" class="production" style="display:none"></div>
 
     <script src="/js/dist/dialog.js"></script>
     <script src="/js/dist/sfetch.js"></script>
     <script src="/js/dist/notify.js"></script>
     <script src="/js/dist/realtime.js"></script>
-    <script src="/js/dist/kitchen.js?v=4"></script>
+    <script src="/js/dist/kitchen.js?v=5"></script>
+    <script src="/js/dist/production.js?v=2"></script>
   </body>
 </html>

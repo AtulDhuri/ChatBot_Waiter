@@ -396,27 +396,30 @@ async def set_item_status(
 ):
     """Chef/manager moves a single item to a new status. Order status is
     auto-recomputed from all item statuses."""
-    item = await _fetch_order(db, order_id)
-    _require_tenant(_principal, item["restaurant_id"])
-
-    target = next((it for it in (item.get("order_items") or []) if it["id"] == item_id), None)
-    if target is None:
-        raise HTTPException(status_code=404, detail="Order item not found.")
-    if target["status"] in repo.TERMINAL_ITEM_STATUSES:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Item already {target['status']} and cannot be changed.",
-        )
-
+    # Hottest kitchen call (every tap): the scope check (this order, this
+    # tenant) is part of the atomic UPDATE, so the happy path has no
+    # separate lookup round trip. Errors are worked out only when nothing
+    # changed.
+    rid = int(_principal["outletId"])
+    _require_tenant(_principal, rid)
     role = _principal.get("role")
     updated = await repo.update_item_status(
         db, item_id, body.status,
         changed_by=_principal.get("userId"),
         changed_by_role=role,
         reason=body.reason,
+        order_id=order_id,
+        restaurant_id=rid,
     )
-    if updated is None:
+    if updated is None or int(updated["order_id"]) != int(order_id):
         raise HTTPException(status_code=404, detail="Order item not found.")
+    if int(updated["restaurant_id"]) != rid:
+        raise HTTPException(status_code=403, detail="Order is outside your tenant.")
+    if updated["status"] in repo.TERMINAL_ITEM_STATUSES and updated["status"] != body.status:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Item already {updated['status']} and cannot be changed.",
+        )
 
     # Notify waiters when an item becomes ready.
     if body.status == repo.ITEM_READY:
@@ -610,6 +613,89 @@ async def kitchen_items(
     return await repo.get_order_items_by_status(
         db, rest["id"], repo.KITCHEN_ACTIVE_ITEM_STATUSES
     )
+
+
+@router.get("/kitchen/production", response_model=Dict[str, Any])
+async def kitchen_production(
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Production View (read-only): active quantities per dish, by department."""
+    if _principal.get("role") == "kitchen":
+        rest = await repo.get_restaurant_by_id(db, _principal["outletId"])
+    else:
+        rest = await repo.get_restaurant_by_slug(db, restaurant)
+    if rest is None:
+        return {"departments": [], "total_quantity": 0}
+    if not tenant_matches(_principal, rest["id"]):
+        raise HTTPException(status_code=403, detail="Outlet is outside your tenant.")
+    return await repo.get_production_summary(db, rest["id"])
+
+
+class BulkItemStatusUpdate(BaseModel):
+    item_ids: List[int] = Field(min_length=1, max_length=200)
+    status: str = Field(pattern="^(accepted|preparing|ready|served)$")
+    reason: Optional[str] = Field(default=None, max_length=200)
+
+
+@router.post("/kitchen/items/status", response_model=Dict[str, Any])
+async def kitchen_bulk_item_status(
+    body: BulkItemStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Move many items in one atomic request (KOT 'all' buttons).
+
+    Replaces N parallel PATCHes: one transaction, either every item moves or
+    none do, and other screens get a single realtime refresh.
+    """
+    if _principal.get("role") not in {"admin", "manager", "kitchen"}:
+        raise HTTPException(status_code=403, detail="Kitchen access required.")
+    rid = int(_principal["outletId"])
+    updated = await repo.bulk_update_item_status(
+        db, rid, body.item_ids, body.status,
+        changed_by=_principal.get("userId"),
+        changed_by_role=_principal.get("role"),
+        reason=body.reason,
+    )
+    if body.status == repo.ITEM_READY:
+        for u in updated:
+            try:
+                await _notify_item_ready(db, u["order_id"], u["id"], _principal)
+            except Exception:
+                pass  # notifications never block a status change
+    return {"updated": [_to_order_item(u).model_dump() for u in updated]}
+
+
+class ReadyInventoryUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    # Positive = mark N ready. Negative = correct a mistake (floors at 0).
+    quantity: int = Field(ge=-999, le=999)
+
+
+@router.post("/kitchen/ready", response_model=Dict[str, Any])
+async def kitchen_mark_ready(
+    body: ReadyInventoryUpdate,
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Ready inventory: e.g. 'Ready 5 Chicken Soup'. Tracking only, no allocation."""
+    if body.quantity == 0:
+        raise HTTPException(status_code=422, detail="Quantity must not be zero.")
+    if _principal.get("role") == "kitchen":
+        rest = await repo.get_restaurant_by_id(db, _principal["outletId"])
+    else:
+        rest = await repo.get_restaurant_by_slug(db, restaurant)
+    if rest is None:
+        raise HTTPException(status_code=404, detail="Unknown restaurant.")
+    if not tenant_matches(_principal, rest["id"]):
+        raise HTTPException(status_code=403, detail="Outlet is outside your tenant.")
+    result = await repo.adjust_ready_inventory(db, rest["id"], body.name, body.quantity)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Dish not found on the menu.")
+    return result
 
 
 async def _notify_item_ready(
