@@ -460,7 +460,9 @@
     };
     var buttons = header.querySelectorAll('button');
     var lastBtn = buttons[buttons.length - 1];
-    if (lastBtn) header.insertBefore(btn, lastBtn);
+    // The last button may sit inside a wrapper, so insert next to it
+    // in its own parent rather than assuming it is a direct child.
+    if (lastBtn) lastBtn.parentNode.insertBefore(btn, lastBtn);
     else header.appendChild(btn);
   }
 

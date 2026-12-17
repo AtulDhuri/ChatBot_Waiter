@@ -67,63 +67,137 @@
   }
   setInterval(tickAges, 30000);
 
-  function render(data) {
-    var depts = (data && data.departments) || [];
-    if (!depts.length) {
+  var lastData = null;      // latest payload, so navigation re-renders without a refetch
+  var selectedDept = null;  // department name open in the detail screen (null = overview)
+
+  // "5qty • 18m": quantity of the oldest waiting order line • minutes it has waited.
+  function waitHtml(qty, iso) {
+    if (!iso) return "<span class='prod-c-old'>\u2013</span>";
+    return "<span class='prod-c-old " + ageClass(iso) + "' data-since='" + esc(iso) + "'>" +
+      esc(qty) + 'qty \u2022 <b>' + minutesSince(iso) + '</b>m</span>';
+  }
+
+  // A department belongs on the dashboard only while it has food to cook
+  // (at least one line pending/accepted or preparing). Ready stock alone
+  // does not count.
+  function hasWork(d) { return (d.waiting_total || 0) + (d.preparing_total || 0) > 0; }
+
+  // Screen 1 (main dashboard): one card per active department.
+  //   SOUP        12   <- quantity still to cook (pending + preparing)
+  //   Preparing    2
+  //   Oldest     18m   <- longest wait among lines not started yet
+  function renderOverview(depts) {
+    panel.classList.remove('prod-detail-mode');
+    var active = depts.filter(hasWork);
+    if (!active.length) {
       panel.innerHTML = "<div class='empty'>No active items to produce.</div>";
       return;
     }
-    panel.innerHTML = depts.map(function (d) {
-      var rows = d.items.map(function (it) {
-        var key = itemKey(d.department, it.name);
-        var open = !!expanded[key];
-        var pending = it.pending_quantity != null ? it.pending_quantity : it.quantity;
-        var ordered = it.ordered_quantity != null ? it.ordered_quantity : pending;
-        var ready = it.ready_quantity || 0;
-        var detail = "<div class='prod-sum'>Ordered " + esc(ordered) + ' \u2212 Ready ' + esc(ready) +
-          ' = Pending ' + esc(pending) + '</div>' +
-          (it.sources.length ? it.sources.map(function (s) {
-            return "<div class='prod-sub'><span class='prod-sub-where'>" + esc(s.label) +
-                (s.order_no ? " <span class='prod-sub-ono'>" + esc(s.order_no) + '</span>' : '') + '</span>' +
-              "<span class='prod-sub-qty'>" + esc(s.quantity) + ' Qty</span>' +
-              ageHtml(s.since, 'prod-sub-age') + '</div>';
-          }).join('') : "<div class='prod-sub'><span class='prod-sub-where'>No open orders</span></div>");
-        var draft = qtyDraft[key] != null ? qtyDraft[key] : '1';
-        return "<div class='prod-item'>" +
-          "<div class='prod-line'>" +
-            "<button type='button' class='prod-row' data-key='" + esc(key) + "' aria-expanded='" + open + "'>" +
-              "<span class='prod-caret'>" + (open ? '\u25BE' : '\u25B8') + '</span>' +
-              "<span class='prod-name'>" + esc(it.name) +
-                (it.oldest_at ? "<span class='prod-oldest'>Oldest " + ageHtml(it.oldest_at, 'prod-age') + '</span>' : '') +
-              '</span></button>' +
-            "<span class='prod-counts'>" +
-              "<span class='prod-count pend'>Pending: <b>" + esc(pending) + '</b></span>' +
-              "<span class='prod-count ready'>Ready: <b>" + esc(it.ready_quantity || 0) + '</b></span>' +
-            '</span>' +
-            "<span class='prod-act' data-key='" + esc(key) + "' data-name='" + esc(it.name) + "'>" +
-              "<input type='number' class='prod-qty-in' min='1' max='999' value='" + esc(draft) + "' aria-label='Quantity ready' />" +
-              "<button type='button' class='prod-mark' data-sign='1'>Ready</button>" +
-              "<button type='button' class='prod-undo' data-sign='-1' title='Correct a mistake (subtract)'>\u2212</button>" +
-            '</span>' +
-          '</div>' +
-          "<div class='prod-detail'" + (open ? '' : ' hidden') + '>' + detail + '</div></div>';
-      }).join('');
-      return "<section class='prod-dept'>" +
-        "<div class='prod-head'><h2>" + esc(d.department) + "</h2><span class='count'>" +
-        'Pending ' + esc(d.total_quantity) + ' \u00B7 Ready ' + esc(d.ready_total_quantity || 0) +
-        '</span></div>' + rows + '</section>';
+    panel.innerHTML = active.map(function (d) {
+      var total = (d.waiting_total || 0) + (d.preparing_total || 0);
+      var oldest = d.oldest_since
+        ? "<span class='" + ageClass(d.oldest_since) + "' data-since='" + esc(d.oldest_since) + "' data-fmt='m'>" +
+            '<b>' + minutesSince(d.oldest_since) + '</b>m</span>'
+        : '\u2013';
+      return "<button type='button' class='prod-tile' data-dept='" + esc(d.department) + "'>" +
+        "<span class='prod-tile-row prod-tile-head'><span>" + esc(String(d.department).toUpperCase()) +
+          '</span><span>' + esc(total) + '</span></span>' +
+        "<span class='prod-tile-row'><span>Preparing</span><span>" + esc(d.preparing_total || 0) + '</span></span>' +
+        "<span class='prod-tile-row'><span>Oldest</span><span>" + oldest + '</span></span>' +
+      '</button>';
     }).join('');
+  }
+
+  // Screen 2: one department, one compact row per dish.
+  function renderDetail(d) {
+    panel.classList.add('prod-detail-mode');
+    var rows = d.items.filter(function (it) {
+      return (it.waiting_quantity || 0) + (it.preparing_quantity || 0) > 0;
+    }).map(function (it) {
+      var key = itemKey(d.department, it.name);
+      var open = !!expanded[key];
+      var pending = it.pending_quantity != null ? it.pending_quantity : it.quantity;
+      var ordered = it.ordered_quantity != null ? it.ordered_quantity : pending;
+      var ready = it.ready_quantity || 0;
+      var detail = "<div class='prod-sum'>Ordered " + esc(ordered) + ' \u2212 Ready ' + esc(ready) +
+        ' = Pending ' + esc(pending) + '</div>' +
+        (it.sources.length ? it.sources.map(function (s) {
+          return "<div class='prod-sub'><span class='prod-sub-where'>" + esc(s.label) +
+              (s.order_no ? " <span class='prod-sub-ono'>" + esc(s.order_no) + '</span>' : '') + '</span>' +
+            "<span class='prod-sub-qty'>" + esc(s.quantity) + ' Qty</span>' +
+            ageHtml(s.since, 'prod-sub-age') + '</div>';
+        }).join('') : "<div class='prod-sub'><span class='prod-sub-where'>No open orders</span></div>");
+      var draft = qtyDraft[key] != null ? qtyDraft[key] : '1';
+      // Tap a row to see which tables it is for (and adjust ready stock).
+      return "<div class='prod-item'>" +
+        "<button type='button' class='prod-row prod-table-row' data-key='" + esc(key) + "' aria-expanded='" + open + "'>" +
+          "<span class='prod-c-item'>" + esc(it.name) + '</span>' +
+          "<span class='prod-c-num prod-p'>" + esc(it.waiting_quantity || 0) + '</span>' +
+          "<span class='prod-c-num prod-pr'>" + esc(it.preparing_quantity || 0) + '</span>' +
+          waitHtml(it.oldest_line_quantity, it.oldest_line_since) +
+        '</button>' +
+        "<div class='prod-detail'" + (open ? '' : ' hidden') + '>' + detail +
+          "<div class='prod-act' data-key='" + esc(key) + "' data-name='" + esc(it.name) + "'>" +
+            "<span class='prod-act-label'>Ready stock: <b>" + esc(ready) + '</b></span>' +
+            "<input type='number' class='prod-qty-in' min='1' max='999' value='" + esc(draft) + "' aria-label='Quantity ready' />" +
+            "<button type='button' class='prod-mark' data-sign='1'>Ready</button>" +
+            "<button type='button' class='prod-undo' data-sign='-1' title='Correct a mistake (subtract)'>\u2212</button>" +
+          '</div>' +
+        '</div></div>';
+    }).join('');
+    panel.innerHTML =
+      "<section class='prod-dept prod-dept-detail'>" +
+        "<button type='button' class='prod-back' aria-label='Back to departments'>\u2190 Departments</button>" +
+        "<h2 class='prod-detail-title'>" + esc(String(d.department).toUpperCase()) + '</h2>' +
+        "<div class='prod-table-head' role='row'>" +
+          "<span class='prod-c-item'>Item</span>" +
+          "<span class='prod-c-num' title='Pending (not started)'>P</span>" +
+          "<span class='prod-c-num' title='Preparing'>PR</span>" +
+          "<span class='prod-c-old' title='Oldest waiting line: quantity \u2022 minutes'>OLDEST</span>" +
+        '</div>' +
+        rows +
+      '</section>';
+  }
+
+  function render(data) {
+    lastData = data;
+    var depts = (data && data.departments) || [];
+    if (!depts.length) {
+      selectedDept = null;
+      panel.classList.remove('prod-detail-mode');
+      panel.innerHTML = "<div class='empty'>No active items to produce.</div>";
+      return;
+    }
+    if (selectedDept) {
+      var sel = depts.filter(function (d) { return d.department === selectedDept && hasWork(d); })[0];
+      if (sel) { renderDetail(sel); return; }
+      selectedDept = null;   // department has nothing left: back to overview
+    }
+    renderOverview(depts);
   }
 
   // ── Expand / collapse (no refetch) ─────────────────────────────────────────
   panel.addEventListener('click', function (e) {
+    var tile = e.target.closest('button.prod-tile');
+    if (tile) {
+      selectedDept = tile.getAttribute('data-dept');
+      render(lastData);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (e.target.closest('button.prod-back')) {
+      selectedDept = null;
+      render(lastData);
+      return;
+    }
     var toggle = e.target.closest('button.prod-row');
     if (toggle) {
       var key = toggle.getAttribute('data-key');
       var open = !expanded[key];
       if (open) expanded[key] = true; else delete expanded[key];
       toggle.setAttribute('aria-expanded', String(open));
-      toggle.querySelector('.prod-caret').textContent = open ? '\u25BE' : '\u25B8';
+      var caret = toggle.querySelector('.prod-caret');
+      if (caret) caret.textContent = open ? '\u25BE' : '\u25B8';
       toggle.closest('.prod-item').querySelector('.prod-detail').hidden = !open;
       return;
     }
@@ -171,11 +245,13 @@
       });
   }
 
+  var currentLoad = Promise.resolve();
   function load(force) {
     if (!visible) return Promise.resolve();
-    if (inFlight) { queued = true; return Promise.resolve(); }
+    // A caller that needs the data waits for the load already running.
+    if (inFlight) { queued = true; return currentLoad; }
     inFlight = true;
-    return sfetch('/kitchen/production?restaurant=' + encodeURIComponent(restaurant()))
+    currentLoad = sfetch('/kitchen/production?restaurant=' + encodeURIComponent(restaurant()))
       .then(function (r) { if (!r.ok) throw new Error('could not load production view'); return r.json(); })
       .then(function (data) {
         var typing = document.activeElement && panel.contains(document.activeElement) &&
@@ -187,6 +263,7 @@
         inFlight = false;
         if (queued) { queued = false; load(); }
       });
+    return currentLoad;
   }
 
   function setView(prod) {

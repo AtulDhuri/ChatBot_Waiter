@@ -17,3 +17,5 @@ demo-recording/
 node_modules/
 npm-debug.log*
 email-templates
+# Local HTTPS dev certificates (scripts/make_dev_cert.py)
+certs/

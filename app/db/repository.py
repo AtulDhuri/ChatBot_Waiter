@@ -1130,7 +1130,8 @@ async def get_production_summary(
         await session.execute(
             text(
                 f"""
-                SELECT oi.id, oi.name, oi.quantity, o.table_number, o.order_type, o.order_no,
+                SELECT oi.id, oi.name, oi.quantity, oi.status, o.id AS order_id,
+                       o.table_number, o.order_type, o.order_no,
                        COALESCE(oi.created_at, o.created_at) AS placed_at,
                        COALESCE(NULLIF(btrim(mi.department), ''),
                                 NULLIF(btrim(mi.category), ''), 'General') AS department
@@ -1156,17 +1157,29 @@ async def get_production_summary(
         qty = int(r["quantity"] or 0)
         if qty <= 0:
             continue
-        dept = depts.setdefault(r["department"], {"department": r["department"], "items": {}})
+        dept = depts.setdefault(
+            r["department"],
+            {"department": r["department"], "items": {}, "order_ids": set()},
+        )
+        dept["order_ids"].add(r["order_id"])
         item = dept["items"].setdefault(
             (r["name"] or "").strip().lower(),
-            {"name": r["name"], "quantity": 0, "ready_quantity": 0, "lines": []},
+            {"name": r["name"], "quantity": 0, "ready_quantity": 0,
+             "waiting": 0, "preparing": 0, "lines": []},
         )
         item["quantity"] += qty
+        # Preparing = being cooked now. Everything else still to cook
+        # (pending, accepted) is waiting for the chef to start it.
+        if r["status"] == ITEM_PREPARING:
+            item["preparing"] += qty
+        else:
+            item["waiting"] += qty
         # One entry per order line, each with its own placed time (lines are
         # never merged, so two orders from one table show separately).
         item["lines"].append(
             {
                 "item_id": r["id"],
+                "status": r["status"],
                 "label": "Takeaway" if r["order_type"] == "takeaway" else f"Table {r['table_number']}",
                 "order_no": r["order_no"],
                 "quantity": qty,
@@ -1197,10 +1210,14 @@ async def get_production_summary(
         )
     ).mappings().all()
     for r in ready_rows:
-        dept = depts.setdefault(r["department"], {"department": r["department"], "items": {}})
+        dept = depts.setdefault(
+            r["department"],
+            {"department": r["department"], "items": {}, "order_ids": set()},
+        )
         item = dept["items"].setdefault(
             r["item_key"],
-            {"name": r["name"], "quantity": 0, "ready_quantity": 0, "lines": []},
+            {"name": r["name"], "quantity": 0, "ready_quantity": 0,
+             "waiting": 0, "preparing": 0, "lines": []},
         )
         item["ready_quantity"] = int(r["ready_qty"])
 
@@ -1209,8 +1226,16 @@ async def get_production_summary(
         items = []
         for it in d["items"].values():
             lines = sorted(it["lines"], key=lambda ln: (ln["since"], ln["item_id"]))
+            # Oldest line the chef has not started yet; if every line is
+            # already being cooked, fall back to the oldest line overall.
+            not_started = [ln for ln in lines if ln["status"] != ITEM_PREPARING]
+            oldest_line = (not_started or lines or [None])[0]
             items.append(
                 {
+                    "waiting_quantity": it["waiting"],
+                    "preparing_quantity": it["preparing"],
+                    "oldest_line_quantity": oldest_line["quantity"] if oldest_line else None,
+                    "oldest_line_since": oldest_line["since"].isoformat() if oldest_line else None,
                     "name": it["name"],
                     # Remaining to cook = ordered minus ready stock, never below 0.
                     # Display-level netting only: ready units are not assigned to
@@ -1224,6 +1249,7 @@ async def get_production_summary(
                     "sources": [
                         {
                             "item_id": ln["item_id"],
+                            "status": ln["status"],
                             "label": ln["label"],
                             "order_no": ln["order_no"],
                             "quantity": ln["quantity"],
@@ -1235,9 +1261,18 @@ async def get_production_summary(
             )
         # Oldest waiting dish first; dishes with only ready stock go last.
         items.sort(key=lambda it: (it["oldest_at"] is None, it["oldest_at"] or "", (it["name"] or "").lower()))
+        # Department "Oldest": longest wait among lines not started yet; if
+        # everything is already cooking, the oldest line still being cooked.
+        dept_lines = [ln for it in d["items"].values() for ln in it["lines"]]
+        dept_waiting = [ln for ln in dept_lines if ln["status"] != ITEM_PREPARING]
+        dept_oldest = min((ln["since"] for ln in (dept_waiting or dept_lines)), default=None)
         out.append(
             {
                 "department": d["department"],
+                "order_count": len(d["order_ids"]),
+                "oldest_since": dept_oldest.isoformat() if dept_oldest else None,
+                "waiting_total": sum(it["waiting_quantity"] for it in items),
+                "preparing_total": sum(it["preparing_quantity"] for it in items),
                 "total_quantity": sum(it["pending_quantity"] for it in items),
                 "ready_total_quantity": sum(it["ready_quantity"] for it in items),
                 "items": items,
@@ -2232,6 +2267,11 @@ async def session_orders_all_served_and_paid(
 
     Cancelled orders do not require payment. This keeps the customer's order
     history visible until the table is both served and paid.
+
+    At least one order must actually have been served: if the guest
+    cancelled everything they are still at the table and may order again,
+    so the session must stay open (ending it here left the widget with no
+    session token, and the next order failed).
     """
     if not session_id:
         return False
@@ -2240,13 +2280,14 @@ async def session_orders_all_served_and_paid(
             text(
                 "SELECT count(*) AS total, "
                 "       count(*) FILTER (WHERE status IN ('served', 'cancelled') "
-                "         AND (status = 'cancelled' OR payment_status = 'verified')) AS closed "
+                "         AND (status = 'cancelled' OR payment_status = 'verified')) AS closed, "
+                "       count(*) FILTER (WHERE status = 'served') AS served "
                 "FROM orders WHERE session_id = :sid"
             ),
             {"sid": session_id},
         )
     ).mappings().first()
-    return bool(row and row["total"] and row["total"] == row["closed"])
+    return bool(row and row["total"] and row["served"] and row["total"] == row["closed"])
 
 
 async def mark_session_paid(

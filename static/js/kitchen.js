@@ -507,6 +507,7 @@
       .catch(function () { location.href = '/kitchen-login'; });
   }
 
+
   loadIdentity();
 
 }());

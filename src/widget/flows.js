@@ -47,6 +47,11 @@ export function placeOrder(orderType) {
     return;
   }
   if (state.orderSubmitting) return Promise.resolve();
+  if (!state.token) {
+    // The visit was closed (served and paid); a new order needs a new session.
+    addMessage("Your table session has ended. Please scan the table QR code again to place a new order.", "bot");
+    return Promise.resolve();
+  }
   state.orderSubmitting = true;
   setOrderSubmitBusy(true);
   return fetchPlaceOrder(orderType)
