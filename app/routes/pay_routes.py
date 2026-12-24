@@ -21,9 +21,11 @@ from app.schemas import (
 from app.services import billing, payments
 
 router = APIRouter(prefix="/pay", tags=["pay"])
+customer_router = APIRouter(prefix="/pay", tags=["customer-pay"])
+staff_router = APIRouter(prefix="/pay", tags=["staff-pay"])
 
 
-@router.get("/upi", response_model=UpiInfo)
+@staff_router.get("/upi", response_model=UpiInfo)
 async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db), response: Response = None):
     """Return the UPI payee configured for a restaurant (admin convenience)."""
     rest = await repo.get_restaurant_by_slug(db, restaurant)
@@ -39,7 +41,7 @@ async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db), 
     )
 
 
-@router.post("/upi", response_model=UpiInfo)
+@staff_router.post("/upi", response_model=UpiInfo)
 async def set_upi(
     body: UpiUpdate,
     db: AsyncSession = Depends(get_db),
@@ -63,7 +65,7 @@ async def set_upi(
     )
 
 
-@router.get("/mode", response_model=PaymentModeInfo)
+@staff_router.get("/mode", response_model=PaymentModeInfo)
 async def get_payment_mode(
     restaurant: str = "demo", db: AsyncSession = Depends(get_db), response: Response = None
 ):
@@ -74,7 +76,7 @@ async def get_payment_mode(
     return PaymentModeInfo(restaurant=restaurant, payment_mode=mode)
 
 
-@router.post("/mode", response_model=PaymentModeInfo)
+@staff_router.post("/mode", response_model=PaymentModeInfo)
 async def set_payment_mode(
     body: PaymentModeUpdate,
     db: AsyncSession = Depends(get_db),
@@ -89,7 +91,7 @@ async def set_payment_mode(
     )
 
 
-@router.post("", response_model=PayResponse)
+@customer_router.post("", response_model=PayResponse)
 async def pay(
     body: PayRequest, request: Request, db: AsyncSession = Depends(get_db)
 ):
@@ -141,3 +143,9 @@ async def pay(
         configured=configured,
         dropped=dropped,
     )
+
+
+# The combined app keeps the historical /pay surface. Standalone customer and
+# staff apps mount only the router they own.
+router.include_router(customer_router)
+router.include_router(staff_router)

@@ -53,7 +53,15 @@ async def _check_subscription_for_login(db: AsyncSession, tenant_id: int, *, all
     return subscription_service.ensure_allowed(state)
 
 def _cookie(response: Response, token: str) -> None:
-    response.set_cookie(settings.auth_cookie_name, token, httponly=True, secure=settings.is_production, samesite="lax", max_age=settings.auth_token_ttl_seconds, path="/")
+    response.set_cookie(
+        settings.auth_cookie_name,
+        token,
+        httponly=True,
+        secure=settings.is_production and settings.auth_cookie_secure,
+        samesite="lax",
+        max_age=settings.auth_token_ttl_seconds,
+        path="/",
+    )
 
 @router.post("/register")
 async def register(body: RegisterIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
@@ -242,6 +250,22 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
     return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen.html?r=" + (tenant or {}).get("slug", "")}
 
+@router.post("/waiter-login")
+async def waiter_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
+        FROM users WHERE lower(username)=:identifier OR lower(email)=:identifier"""), {"identifier": body.username.strip().lower()})).mappings().first()
+    if not row or row["role"] not in {"waiter", "admin", "manager"} or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
+        await audit(db, "FAILED_LOGIN", request=request, detail={"username": body.username.strip(), "portal": "waiter"})
+        raise HTTPException(status_code=401, detail="Invalid waiter username or password.")
+    sub = await _check_subscription_for_login(db, row["tenant_id"])
+    await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})
+    tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
+    subscription = sub.effective_status
+    token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
+    _cookie(response, token)
+    await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": "waiter"})
+    return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/waiter.html?r=" + (tenant or {}).get("slug", "")}
+
 @router.post("/manager-login")
 async def manager_login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
@@ -257,3 +281,15 @@ async def manager_login(body: LoginIn, request: Request, response: Response, db:
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": "manager"})
     return {"ok": True, "role": "manager", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/manager.html?r=" + (tenant or {}).get("slug", "")}
+
+
+# Standalone product modules mount staff authentication only. Registration and
+# slug discovery belong to the combined admin onboarding surface.
+staff_router = APIRouter(tags=["staff-auth"])
+admin_router = APIRouter(tags=["admin-auth"])
+for _route in router.routes:
+    _path = getattr(_route, "path", "")
+    if _path in {"/auth/register", "/auth/check-slug"}:
+        admin_router.routes.append(_route)
+    else:
+        staff_router.routes.append(_route)

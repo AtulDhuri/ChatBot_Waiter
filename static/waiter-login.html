@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DineOS Waiter Portal</title>
+  <link rel="stylesheet" href="/css/login-card.css" />
+</head>
+<body>
+  <main class="card">
+    <img class="logo-img" src="/Images/dineos-logo.png" alt="DineOS" />
+    <div class="tag">Waiter Portal</div>
+    <h1>Welcome</h1>
+    <p>Sign in to take table orders, serve food and settle bills.</p>
+    <form id="form">
+      <label for="username">Waiter username</label>
+      <input id="username" autocomplete="username" required />
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required />
+      <button>Open Waiter Portal</button>
+      <p id="error" class="error"></p>
+    </form>
+    <p class="links"><a href="/forgot-password">Forgot password?</a></p>
+  </main>
+  <script src="/js/dist/waiter-login.js"></script>
+</body>
+</html>

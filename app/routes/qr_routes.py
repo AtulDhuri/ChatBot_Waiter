@@ -23,6 +23,8 @@ from app.schemas import (
 from app.services import sessions as sess
 
 router = APIRouter(prefix="/qr", tags=["qr"])
+customer_router = APIRouter(prefix="/qr", tags=["customer-qr"])
+staff_router = APIRouter(prefix="/qr", tags=["staff-qr"])
 
 # Sessions live this long between interactions before they expire (sliding).
 # Driven by config so production can run a short window to limit replay risk.
@@ -36,7 +38,7 @@ def _clean_device_id(value: str) -> str:
     return (value or "").strip()[:128]
 
 
-@router.post("/resolve", response_model=QrSession)
+@customer_router.post("/resolve", response_model=QrSession)
 async def resolve_qr(
     body: QrResolveRequest,
     request: Request,
@@ -124,7 +126,7 @@ async def resolve_qr(
     )
 
 
-@router.post("/takeaway-session", response_model=QrSession)
+@customer_router.post("/takeaway-session", response_model=QrSession)
 async def create_takeaway_session(
     body: QrTakeawaySessionRequest,
     request: Request,
@@ -154,7 +156,7 @@ async def create_takeaway_session(
     )
 
 
-@router.post("/token", response_model=QrTokenResponse)
+@staff_router.post("/token", response_model=QrTokenResponse)
 async def mint_token(
     body: QrTokenRequest,
     db: AsyncSession = Depends(get_db),
@@ -184,3 +186,9 @@ async def mint_token(
         db, rest["id"], table_number, sess.new_qr_token()
     )
     return QrTokenResponse(token=token, table_number=table_number, mode="table")
+
+
+# The combined app keeps the historical /qr surface. Standalone modules mount
+# only guest token resolution or staff token minting.
+router.include_router(customer_router)
+router.include_router(staff_router)

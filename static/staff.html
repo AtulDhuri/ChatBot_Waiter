@@ -15,7 +15,11 @@
         <label>Name            <input id="name"     required /></label>
         <label>Username        <input id="username" pattern="[A-Za-z0-9_.@+-]+" required /></label>
         <label>Email           <input id="email"    type="email" required /></label>
-        <label>Role            <select id="role"><option value="kitchen">Kitchen</option><option value="manager">Manager</option></select></label>
+        <label>Role            <select id="role"><option value="kitchen">Kitchen</option><option value="waiter">Waiter</option><option value="manager">Manager</option></select></label>
+        <label id="sectionsField" hidden>Sections
+          <select id="sections" multiple size="4"></select>
+          <small>Hold Ctrl/Cmd to select multiple sections.</small>
+        </label>
         <label>Password        <input id="password" type="password" minlength="10" required /></label>
         <label>Confirm password<input id="confirm"  type="password" minlength="10" required /></label>
         <div class="full">
@@ -33,6 +37,7 @@
     </section>
   </main>
   <script src="/js/dist/dialog.js"></script>
-    <script src="/js/dist/staff.js"></script>
+  <script src="/js/dist/sfetch.js"></script>
+  <script src="/js/dist/staff.js"></script>
 </body>
 </html>

@@ -560,7 +560,7 @@
           }
           if (ORDERS[orderId]) ORDERS[orderId].payment_status = isPaid ? 'verified' : 'unpaid';
         }
-        sfetch('/order/' + encodeURIComponent(orderId), {
+        sfetch('/manager/orders/' + encodeURIComponent(orderId) + '/payment', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ payment_status: isPaid ? 'verified' : 'unpaid' }),
@@ -587,7 +587,7 @@
         askConfirm({ title: 'Cancel order', message: 'Cancel order ' + orderNo + '? All active items will be cancelled.', okText: 'Yes, cancel', cancelText: 'Keep' }).then(function (ok) {
         if (!ok) return;
         btn.disabled = true;
-        sfetch('/order/' + encodeURIComponent(orderId) + '/cancel', {
+        sfetch('/manager/orders/' + encodeURIComponent(orderId) + '/cancel', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),

@@ -21,9 +21,11 @@ from app.services import sessions as sess
 from app.services.payment_modes import is_postpaid
 
 router = APIRouter(prefix="/postpaid", tags=["postpaid"])
+customer_router = APIRouter(prefix="/postpaid", tags=["customer-postpaid"])
+staff_router = APIRouter(prefix="/postpaid", tags=["staff-postpaid"])
 
 
-@router.post("/bill", response_model=PostpaidBillResponse)
+@customer_router.post("/bill", response_model=PostpaidBillResponse)
 async def get_postpaid_bill(
     body: PostpaidBillRequest,
     request: Request,
@@ -71,7 +73,7 @@ async def get_postpaid_bill(
     )
 
 
-@router.post("/pay", response_model=PayResponse)
+@customer_router.post("/pay", response_model=PayResponse)
 async def pay_postpaid_bill(
     body: PostpaidBillRequest,
     request: Request,
@@ -122,7 +124,7 @@ async def pay_postpaid_bill(
     )
 
 
-@router.post("/settle")
+@staff_router.post("/settle")
 async def settle_postpaid(
     body: PostpaidSettleRequest,
     db: AsyncSession = Depends(get_db),
@@ -152,3 +154,9 @@ async def settle_postpaid(
         "orders_marked_paid": changed,
         "closed": closed,
     }
+
+
+# The combined app keeps the historical /postpaid surface. Standalone modules
+# mount only customer billing or staff settlement.
+router.include_router(customer_router)
+router.include_router(staff_router)

@@ -15,15 +15,23 @@
   g.sfetch = function (url, opts) {
     opts = opts || {};
     opts.credentials = 'include';
+    function loginUrl() {
+      var p = location.pathname;
+      if (/^\/kitchen(?:\.html)?$/.test(p)) return '/kitchen-login';
+      if (/^\/waiter(?:\.html)?$/.test(p)) return '/waiter-login';
+      if (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(p)) return '/manager-login';
+      return '/login.html';
+    }
     return fetch(url, opts).then(function (r) {
       if (r.status === 401) {
-        window.location.href = '/login.html';
+        window.location.href = loginUrl();
         throw new Error('Authentication required');
       }
       if (r.status === 402) {
-        // No active plan / expired. The admin can fix it on the plans page;
-        // other roles are bounced to login by the page guard.
-        window.location.href = '/subscription.html';
+        // Managers and admins can renew from the manager module. Other
+        // portals return to their own login with an explanatory reason.
+        var managerPage = /^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(location.pathname);
+        window.location.href = managerPage ? '/subscription.html' : loginUrl() + '?reason=subscription_expired';
         throw new Error('Subscription required');
       }
       return r;

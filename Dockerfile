@@ -40,5 +40,6 @@ RUN npm ci --include=dev && npm run build && npm prune --production
 
 EXPOSE 8000
 
-# Honor the platform-provided $PORT (Render sets it); default to 8000 locally.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Select the deployable surface with DINEOS_MODULE=customer|kitchen|manager|waiter.
+# The default remains the combined app for the existing single-service deploy.
+CMD ["sh", "-c", "case \"${DINEOS_MODULE:-combined}\" in customer) target=\"app.modules.customer.app:app\" ;; kitchen) target=\"app.modules.kitchen.app:app\" ;; manager) target=\"app.modules.manager.app:app\" ;; waiter) target=\"app.modules.waiter.app:app\" ;; *) target=\"app.main:app\" ;; esac; exec uvicorn \"$target\" --host 0.0.0.0 --port \"${PORT:-8000}\""]

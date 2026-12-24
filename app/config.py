@@ -152,12 +152,50 @@ class Settings(BaseSettings):
         default=30 * 60, validation_alias="SESSION_TTL_SECONDS"
     )
 
+    # Runtime / deployment
+    # Startup runs the versioned migration runner by default. Set
+    # DB_AUTO_MIGRATE=false when migrations are managed by a separate
+    # deployment job instead.
+    db_auto_migrate: bool = Field(default=True, validation_alias="DB_AUTO_MIGRATE")
+    db_startup_check: bool = Field(default=True, validation_alias="DB_STARTUP_CHECK")
+    # auto: Supabase Realtime when configured, otherwise local PostgreSQL
+    # LISTEN/NOTIFY. Explicit modes: postgres, supabase, poll.
+    realtime_mode: str = Field(default="auto", validation_alias="REALTIME_MODE")
+    # Secure cookies are on by default in production; set false only for an
+    # explicitly HTTP-only intranet deployment.
+    auth_cookie_secure: bool = Field(
+        default=True, validation_alias="AUTH_COOKIE_SECURE"
+    )
+    # Offline deployments should leave this false. UPI display QR remains
+    # available without any external gateway.
+    online_payments_enabled: bool = Field(
+        default=False, validation_alias="ONLINE_PAYMENTS_ENABLED"
+    )
+    log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
+    log_json: bool = Field(default=False, validation_alias="LOG_JSON")
+
     # Retrieval / chunking
     top_k: int = Field(
         default=5, validation_alias=AliasChoices("TOP_K", "RETRIEVAL_TOP_K")
     )
     chunk_size: int = Field(default=800, validation_alias="CHUNK_SIZE")
     chunk_overlap: int = Field(default=120, validation_alias="CHUNK_OVERLAP")
+
+    @field_validator("realtime_mode")
+    @classmethod
+    def _validate_realtime_mode(cls, v: str) -> str:
+        mode = (v or "auto").strip().lower()
+        if mode not in {"auto", "postgres", "supabase", "poll"}:
+            raise ValueError("REALTIME_MODE must be auto, postgres, supabase or poll")
+        return mode
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, v: str) -> str:
+        level = (v or "INFO").strip().upper()
+        if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
+        return level
 
     @field_validator("database_url")
     @classmethod
@@ -233,6 +271,11 @@ class Settings(BaseSettings):
             problems.append(
                 "AUTH_JWT_SECRET is unset, weak, or too short "
                 f"(need >= {_MIN_SECRET_LEN} chars)"
+            )
+        if self.cors_origin_list == ["*"]:
+            problems.append(
+                "CORS_ORIGINS must list explicit trusted origins; '*' is not "
+                "valid for a credentialed production deployment"
             )
         if problems:
             raise ValueError(

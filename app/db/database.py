@@ -589,10 +589,32 @@ _SCHEMA_STATEMENTS = [
     FROM restaurants r
     ON CONFLICT (restaurant_id, setting_key) DO NOTHING;
     """,
-    # Enable realtime for new tables.
-    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'order_items') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.order_items; END IF; END $$;",
-    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_status_history') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_status_history; END IF; END $$;",
-    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_cancellations') THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_cancellations; END IF; END $$;",
+    # Enable realtime for new tables. Guard the publication check so this schema
+    # also runs on a plain offline PostgreSQL instance without Supabase.
+    """
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
+         AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'order_items')
+      THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.order_items;
+      END IF;
+    END $$;
+    """,
+    """
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
+         AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_status_history')
+      THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_status_history;
+      END IF;
+    END $$;
+    """,
+    """
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
+         AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'item_cancellations')
+      THEN ALTER PUBLICATION supabase_realtime ADD TABLE public.item_cancellations;
+      END IF;
+    END $$;
+    """,
     # The realtime hub (app/services/realtime_hub.py) also subscribes to
     # orders and menu_items. On a fresh Supabase project they are not in the
     # publication, which makes the subscription fail.
@@ -664,6 +686,159 @@ _SCHEMA_STATEMENTS = [
       END IF;
     END $$;
     """,
+    # ---- Offline PostgreSQL realtime -------------------------------------
+    # Plain PostgreSQL has no Supabase Realtime service. These triggers send
+    # small NOTIFY payloads with only routing keys; each module process LISTENs
+    # on the same channel and tells its own browsers to refetch.
+    """
+    CREATE OR REPLACE FUNCTION dineos_notify_change() RETURNS trigger AS $func$
+    DECLARE
+        rec jsonb;
+    BEGIN
+        IF TG_TABLE_NAME = 'orders' THEN
+            rec := jsonb_build_object(
+                'id', COALESCE(NEW.id, OLD.id),
+                'restaurant_id', COALESCE(NEW.restaurant_id, OLD.restaurant_id),
+                'session_id', COALESCE(NEW.session_id, OLD.session_id),
+                'status', COALESCE(NEW.status, OLD.status),
+                'payment_status', COALESCE(NEW.payment_status, OLD.payment_status)
+            );
+        ELSIF TG_TABLE_NAME = 'order_items' THEN
+            rec := jsonb_build_object(
+                'id', COALESCE(NEW.id, OLD.id),
+                'order_id', COALESCE(NEW.order_id, OLD.order_id),
+                'restaurant_id', COALESCE(NEW.restaurant_id, OLD.restaurant_id),
+                'status', COALESCE(NEW.status, OLD.status)
+            );
+        ELSIF TG_TABLE_NAME = 'menu_items' THEN
+            rec := jsonb_build_object(
+                'id', COALESCE(NEW.id, OLD.id),
+                'restaurant_id', COALESCE(NEW.restaurant_id, OLD.restaurant_id),
+                'available', COALESCE(NEW.available, OLD.available)
+            );
+        ELSIF TG_TABLE_NAME = 'waiter_table_states' THEN
+            rec := jsonb_build_object(
+                'restaurant_id', COALESCE(NEW.restaurant_id, OLD.restaurant_id),
+                'table_key', COALESCE(NEW.table_key, OLD.table_key),
+                'state', COALESCE(NEW.state, OLD.state)
+            );
+        ELSE
+            rec := '{}'::jsonb;
+        END IF;
+        PERFORM pg_notify(
+            'dineos_changes',
+            jsonb_build_object(
+                'table', TG_TABLE_NAME,
+                'type', TG_OP,
+                'record', rec
+            )::text
+        );
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+        END IF;
+        RETURN NEW;
+    END;
+    $func$ LANGUAGE plpgsql;
+    """,
+    "DROP TRIGGER IF EXISTS dineos_orders_notify ON orders;",
+    """
+    CREATE TRIGGER dineos_orders_notify
+    AFTER INSERT OR UPDATE OR DELETE ON orders
+    FOR EACH ROW EXECUTE FUNCTION dineos_notify_change();
+    """,
+    "DROP TRIGGER IF EXISTS dineos_order_items_notify ON order_items;",
+    """
+    CREATE TRIGGER dineos_order_items_notify
+    AFTER INSERT OR UPDATE OR DELETE ON order_items
+    FOR EACH ROW EXECUTE FUNCTION dineos_notify_change();
+    """,
+    "DROP TRIGGER IF EXISTS dineos_menu_items_notify ON menu_items;",
+    """
+    CREATE TRIGGER dineos_menu_items_notify
+    AFTER INSERT OR UPDATE OR DELETE ON menu_items
+    FOR EACH ROW EXECUTE FUNCTION dineos_notify_change();
+    """,
+    # ---- Waiter table service ---------------------------------------------
+    # The waiter module uses the existing restaurant_tables mapping. Only the
+    # transient service state (bill requested / clean / parcel reservation)
+    # is waiter-owned.
+    """
+    CREATE TABLE IF NOT EXISTS waiter_table_states (
+        restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        table_key     TEXT NOT NULL,
+        state         TEXT NOT NULL CHECK (state IN ('bill', 'clean', 'parcel')),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (restaurant_id, table_key)
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS waiter_table_states_rid_idx ON waiter_table_states(restaurant_id);",
+    "DROP TRIGGER IF EXISTS dineos_waiter_states_notify ON waiter_table_states;",
+    """
+    CREATE TRIGGER dineos_waiter_states_notify
+    AFTER INSERT OR UPDATE OR DELETE ON waiter_table_states
+    FOR EACH ROW EXECUTE FUNCTION dineos_notify_change();
+    """,
+    # A manager/customer settlement of the final open order also moves the
+    # waiter table to clean, so all modules see the same table lifecycle.
+    """
+    CREATE OR REPLACE FUNCTION dineos_sync_waiter_table() RETURNS trigger AS $func$
+    DECLARE
+        key text;
+    BEGIN
+        IF NEW.payment_status = 'verified'
+           AND NEW.status = 'served'
+           AND (
+                NEW.order_type = 'dine_in'
+                OR (NEW.order_type = 'takeaway' AND NEW.table_number ~ '^P[0-9]+$')
+           )
+           AND NOT EXISTS (
+                SELECT 1 FROM orders o
+                WHERE o.restaurant_id = NEW.restaurant_id
+                  AND o.table_number = NEW.table_number
+                  AND o.id <> NEW.id
+                  AND o.closed_at IS NULL
+                  AND (o.payment_status <> 'verified' OR o.status <> 'served')
+           )
+        THEN
+            key := CASE
+                WHEN NEW.order_type = 'takeaway' AND NEW.table_number ~ '^P[0-9]+$'
+                    THEN NEW.table_number
+                ELSE 'D' || NEW.table_number
+            END;
+            INSERT INTO waiter_table_states (restaurant_id, table_key, state)
+            VALUES (NEW.restaurant_id, key, 'clean')
+            ON CONFLICT (restaurant_id, table_key) DO UPDATE
+                SET state = 'clean', updated_at = now();
+        END IF;
+        RETURN NEW;
+    END;
+    $func$ LANGUAGE plpgsql;
+    """,
+    "DROP TRIGGER IF EXISTS dineos_orders_waiter_sync ON orders;",
+    """
+    CREATE TRIGGER dineos_orders_waiter_sync
+    AFTER UPDATE OF payment_status, status ON orders
+    FOR EACH ROW
+    WHEN (NEW.payment_status = 'verified' AND NEW.status = 'served')
+    EXECUTE FUNCTION dineos_sync_waiter_table();
+    """,
+    # ---- Staff roles -------------------------------------------------------
+    # Waiter is a first-class staff role for table service.
+    "ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;",
+    "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','manager','kitchen','waiter','staff'));",
+    # ---- Waiter section assignments --------------------------------------
+    # Sections are the existing restaurant_tables.zone values. A waiter can be
+    # assigned to one or more sections; no assignment means no table access.
+    """
+    CREATE TABLE IF NOT EXISTS waiter_sections (
+        restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        section       TEXT NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, section)
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS waiter_sections_rid_idx ON waiter_sections(restaurant_id);",
 ]
 
 
@@ -729,6 +904,24 @@ async def _run_schema_statements(conn) -> None:
             preview = " ".join(sql.split())[:240]
             logger.exception("Schema bootstrap failed at statement %d: %s", index, preview)
             raise
+
+
+async def check_db() -> None:
+    """Fail fast when the database is unreachable without applying DDL."""
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT 1"))
+
+
+async def applied_migrations() -> list[str]:
+    """Return applied migration versions, or an empty list before migration."""
+    try:
+        async with engine.connect() as conn:
+            rows = (await conn.execute(
+                text("SELECT version FROM schema_migrations ORDER BY version")
+            )).scalars().all()
+            return list(rows)
+    except Exception:
+        return []
 
 
 async def dispose_db() -> None:

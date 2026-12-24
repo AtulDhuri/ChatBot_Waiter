@@ -91,6 +91,11 @@
   // never by this page redirecting.
   function buy(planCode, button) {
     button.disabled = true;
+    if (window.WAITER_CONFIG && window.WAITER_CONFIG.onlinePayments === false) {
+      showError('Online payment is disabled in this offline deployment. Please contact DineOS support to renew.');
+      button.disabled = false;
+      return;
+    }
     var params = new URLSearchParams(location.search);
     var r = params.get('r') ? '&r=' + encodeURIComponent(params.get('r')) : '';
     Promise.all([

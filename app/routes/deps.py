@@ -199,10 +199,12 @@ async def _authenticate_staff(
         raise HTTPException(status_code=403, detail="Manager access required.")
     if path.startswith("/order") and role not in {"admin", "manager", "kitchen"}:
         raise HTTPException(status_code=403, detail="Kitchen access required.")
-    if path.startswith("/staff") and role != "admin":
+    if path.startswith("/waiter") and role not in {"admin", "manager", "waiter"}:
+        raise HTTPException(status_code=403, detail="Waiter access required.")
+    if path.startswith("/staff") and role not in {"admin", "manager"}:
         raise HTTPException(
             status_code=403,
-            detail="Staff management requires administrator access.",
+            detail="Staff management requires manager access.",
         )
     if path == "/close-table" and role not in {"admin", "manager"}:
         raise HTTPException(

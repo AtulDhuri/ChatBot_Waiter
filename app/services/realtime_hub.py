@@ -24,7 +24,7 @@ from app.config import settings
 
 logger = logging.getLogger("waiter.realtime")
 
-TABLES = ("orders", "order_items", "menu_items")
+TABLES = ("orders", "order_items", "menu_items", "waiter_table_states")
 TOPIC = "realtime:dineos-server-hub"
 HEARTBEAT_S = 25
 TOKEN_TTL_S = 3600
@@ -80,6 +80,7 @@ class RealtimeHub:
         self._subs: Set[Subscriber] = set()
         self._task: Optional[asyncio.Task] = None
         self.live = False
+        self._warned_missing: Set[str] = set()
 
     # ---- subscriber management -------------------------------------------
     def subscribe(self, match: Matcher) -> Subscriber:
@@ -109,10 +110,29 @@ class RealtimeHub:
 
     # ---- lifecycle -------------------------------------------------------
     def start(self) -> None:
-        if self._task is None and is_configured():
-            self._task = asyncio.create_task(self._run(), name="supabase-realtime-hub")
-        elif not is_configured():
-            logger.warning("Supabase Realtime not configured; clients will poll.")
+        if self._task is not None:
+            return
+
+        mode = settings.realtime_mode
+        if mode == "poll":
+            logger.warning("Realtime disabled (REALTIME_MODE=poll); clients will poll.")
+            return
+
+        use_supabase = mode == "supabase" or (mode == "auto" and is_configured())
+        if use_supabase and is_configured():
+            self._task = asyncio.create_task(
+                self._run_supabase(), name="supabase-realtime-hub"
+            )
+            return
+
+        if mode == "supabase":
+            logger.warning(
+                "Supabase Realtime requested but not configured; "
+                "falling back to local PostgreSQL LISTEN/NOTIFY."
+            )
+        self._task = asyncio.create_task(
+            self._run_postgres(), name="postgres-realtime-hub"
+        )
 
     async def stop(self) -> None:
         if self._task:
@@ -124,7 +144,116 @@ class RealtimeHub:
             self._task = None
         self._set_live(False)
 
-    async def _run(self) -> None:
+    def _on_postgres_notify(
+        self, _connection: Any, _pid: int, _channel: str, payload: str
+    ) -> None:
+        try:
+            data = json.loads(payload)
+            self._publish(
+                str(data.get("table") or ""),
+                str(data.get("type") or ""),
+                data.get("record") or {},
+            )
+        except Exception:
+            logger.warning("Ignoring malformed PostgreSQL realtime payload.")
+
+    async def _run_postgres(self) -> None:
+        """Local-network realtime using PostgreSQL LISTEN/NOTIFY.
+
+        This is the default for offline IIS: every module process listens on
+        the same channel, so a Customer order is visible to Kitchen and
+        Manager without any internet service.
+        """
+        import asyncpg
+        from sqlalchemy.engine import make_url
+
+        url = make_url(settings.database_url)
+        connect_kwargs: Dict[str, Any] = {
+            "host": url.host or "127.0.0.1",
+            "port": url.port or 5432,
+            "user": url.username,
+            "password": url.password,
+            "database": url.database,
+        }
+        if settings.db_requires_ssl:
+            import ssl as _ssl
+
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = _ssl.CERT_NONE
+            connect_kwargs["ssl"] = ctx
+
+        delay = 1
+        while True:
+            conn = None
+            try:
+                conn = await asyncpg.connect(**connect_kwargs)
+                await conn.add_listener("dineos_changes", self._on_postgres_notify)
+                self._set_live(True)
+                logger.info("PostgreSQL realtime hub subscribed.")
+                delay = 1
+                while not conn.is_closed():
+                    await asyncio.sleep(2)
+                raise RuntimeError("PostgreSQL realtime connection closed")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("PostgreSQL realtime connection lost: %s", exc)
+            finally:
+                if conn is not None:
+                    try:
+                        await conn.remove_listener(
+                            "dineos_changes", self._on_postgres_notify
+                        )
+                    except Exception:
+                        pass
+                    try:
+                        await conn.close()
+                    except Exception:
+                        pass
+            self._set_live(False)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RECONNECT_MAX_S)
+
+    async def _enabled_supabase_tables(self) -> list[str]:
+        """Tables actually published for Supabase Realtime.
+
+        A Supabase join fails for every table if even one requested table is
+        missing from the publication. Query the publication first so a new
+        optional table cannot take down realtime for orders and menu items.
+        """
+        try:
+            from sqlalchemy import text
+
+            from app.db.database import engine
+
+            async with engine.connect() as conn:
+                rows = (await conn.execute(text(
+                    "SELECT tablename FROM pg_publication_tables "
+                    "WHERE pubname = 'supabase_realtime' "
+                    "AND schemaname = 'public'"
+                ))).scalars().all()
+            enabled = set(rows)
+        except Exception:
+            logger.warning(
+                "Could not inspect Supabase Realtime publication; "
+                "subscribing to the configured table list."
+            )
+            return list(TABLES)
+
+        missing = [table for table in TABLES if table not in enabled]
+        new_missing = [table for table in missing if table not in self._warned_missing]
+        if new_missing:
+            self._warned_missing.update(new_missing)
+            logger.warning(
+                "Supabase Realtime is not enabled for: %s. "
+                "Run `python -m scripts.migrate up` to add the table(s); "
+                "those changes will use polling until then.",
+                ", ".join(new_missing),
+            )
+        return [table for table in TABLES if table in enabled]
+
+    async def _run_supabase(self) -> None:
         import websockets
 
         url = (
@@ -133,9 +262,14 @@ class RealtimeHub:
         )
         delay = 1
         while True:
+            tables = await self._enabled_supabase_tables()
+            if not tables:
+                self._set_live(False)
+                await asyncio.sleep(60)
+                continue
             try:
                 async with websockets.connect(url, ping_interval=None, open_timeout=15) as ws:
-                    await self._session(ws)
+                    await self._session(ws, tables)
                     delay = 1
             except asyncio.CancelledError:
                 raise
@@ -145,7 +279,7 @@ class RealtimeHub:
             await asyncio.sleep(delay)
             delay = min(delay * 2, RECONNECT_MAX_S)
 
-    async def _session(self, ws) -> None:
+    async def _session(self, ws, tables: list[str]) -> None:
         ref = 0
 
         def next_ref() -> str:
@@ -159,7 +293,7 @@ class RealtimeHub:
                 "config": {
                     "broadcast": {"self": False}, "presence": {"key": ""},
                     "postgres_changes": [
-                        {"event": "*", "schema": "public", "table": t} for t in TABLES
+                        {"event": "*", "schema": "public", "table": t} for t in tables
                     ],
                 },
                 "access_token": _service_token(),

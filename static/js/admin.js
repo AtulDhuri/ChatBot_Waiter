@@ -360,11 +360,11 @@ function handleMenuFile(file) {
   if (isXlsx) {
     if (typeof XLSX === 'undefined') {
       var script = document.createElement('script');
-      script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      script.src = '/vendor/xlsx.full.min.js';
       script.onload = function() { parseXlsx(file); };
       script.onerror = function() {
         statusEl.className = 'status err';
-        statusEl.textContent = 'Failed to load SheetJS. Check your internet connection.';
+        statusEl.textContent = 'Excel import is unavailable. Use CSV or reinstall the offline package.';
       };
       document.head.appendChild(script);
     } else {

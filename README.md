@@ -2,7 +2,9 @@
 
 A FastAPI backend + embeddable chat widget for a restaurant "AI waiter": menu
 ingestion (PDF), retrieval-augmented Q&A, ordering, billing, UPI payment QR, and
-kitchen/reports/admin pages.
+kitchen/reports/admin pages, plus an independent picture-based Waiter module
+for table service. The Waiter module reuses the existing table map, menu map,
+orders and kitchen lifecycle.
 
 **Signature feature: guest-controlled serving order.** Before placing an order,
 guests arrange their dishes in the sequence they want them served (drag or
@@ -84,6 +86,69 @@ Then open:
 - App / demo widget: http://localhost:8000/
 - Health check: http://localhost:8000/health
 - API docs (Swagger): http://localhost:8000/docs
+
+## Independent product modules
+
+Customer ordering, Kitchen/KOT, Manager and Waiter are separate deployable
+ASGI apps. Each app owns its routers and HTML pages and does not import the
+other modules at startup. They share PostgreSQL, staff authentication and
+realtime infrastructure so orders remain consistent across the restaurant.
+
+```powershell
+# Customer ordering (widget, sessions, cart, payment, order tracking)
+uvicorn app.modules.customer.app:app --reload --port 8001
+
+# Kitchen / KOT (queue, item statuses, production, voice)
+uvicorn app.modules.kitchen.app:app --reload --port 8002
+
+# Manager (orders, payments, menu, reports, tables)
+uvicorn app.modules.manager.app:app --reload --port 8003
+
+# Waiter (picture order taking, serving, billing)
+uvicorn app.modules.waiter.app:app --reload --port 8004
+```
+
+The combined `app.main:app` remains the default for the existing deployment.
+The same Docker image can run one module by setting `DINEOS_MODULE` to
+`customer`, `kitchen`, `manager` or `waiter`; leave it unset for the combined
+app.
+
+Standalone module pages:
+
+- Customer: http://localhost:8001/
+- Kitchen: http://localhost:8002/ (redirects to `/kitchen.html`)
+- Manager: http://localhost:8003/ (redirects to `/manager.html`)
+- Waiter: http://localhost:8004/ (redirects to `/waiter.html`)
+
+Each module also exposes `/health` and reports its module name.
+
+## Production deployment (offline IIS)
+
+The supported offline production target is three IIS sites with local
+PostgreSQL. See **[deploy/iis/README.md](deploy/iis/README.md)** for the full
+runbook.
+
+- Build an offline package on a connected machine with
+  `deploy\iis\New-OfflinePackage.ps1` (wheels + prebuilt frontend).
+- Install on the server with `deploy\iis\Install-DineOS.ps1`.
+- Startup runs the baseline and every pending versioned migration by default
+  (`DB_AUTO_MIGRATE=true`). The migration runner takes a PostgreSQL advisory
+  lock, so multiple module processes can start safely at the same time.
+  Set `DB_AUTO_MIGRATE=false` only if migrations are managed by a separate
+  deployment job.
+- You can still apply or inspect migrations explicitly:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.migrate up
+.\.venv\Scripts\python.exe -m scripts.migrate status
+```
+
+- `/health/live` checks the process and `/health/ready` checks database and
+  migration readiness.
+- Move a restaurant's database to another local device with
+  `deploy\iis\Export-DineOSDatabase.ps1` and
+  `deploy\iis\Import-DineOSDatabase.ps1`. The dump includes migration
+  history, so the target does not need manual migration repair.
 
 ## Deactivate the venv
 

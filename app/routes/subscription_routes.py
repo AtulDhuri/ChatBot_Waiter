@@ -83,6 +83,11 @@ async def start_checkout(
 ):
     """Create a Razorpay order for a plan. Works for expired tenants too."""
     _require_admin(principal)
+    if not settings.online_payments_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Online payments are disabled in this offline deployment.",
+        )
     try:
         order = await billing.create_order(db, int(principal["tenantId"]), body.planCode, principal.get("userId"))
     except LookupError:
@@ -103,6 +108,11 @@ async def verify_checkout(
     proves Razorpay confirmed this order/payment pair; the webhook may have
     already applied it, in which case this is a harmless no-op."""
     _require_admin(principal)
+    if not settings.online_payments_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Online payments are disabled in this offline deployment.",
+        )
     tenant_id = int(principal["tenantId"])
     if not billing.verify_checkout_signature(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature):
         raise HTTPException(status_code=400, detail="Payment signature is invalid.")
@@ -136,6 +146,8 @@ async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db))
     200 for every validly signed event, including ones we ignore,
     500 (via an exception) if our DB fails, so Razorpay retries later.
     """
+    if not settings.online_payments_enabled:
+        raise HTTPException(status_code=503, detail="Online payments are disabled.")
     if not settings.razorpay_webhook_secret:
         raise HTTPException(status_code=503, detail="Webhook secret is not configured.")
     raw = await request.body()

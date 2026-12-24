@@ -21,6 +21,8 @@ from app.services import sessions as sess
 from app.services.realtime_hub import Matcher, hub
 
 router = APIRouter(prefix="/events", tags=["events"])
+staff_router = APIRouter(prefix="/events", tags=["staff-events"])
+customer_router = APIRouter(prefix="/events", tags=["customer-events"])
 
 PING_S = 15
 # Streams are closed periodically; EventSource reconnects automatically and
@@ -60,22 +62,22 @@ async def _stream(request: Request, match: Matcher) -> AsyncIterator[str]:
         hub.unsubscribe(sub)
 
 
-@router.get("/board")
+@staff_router.get("/board")
 async def staff_events(request: Request):
     """Kitchen / manager screens: changes to this outlet's orders and items."""
     async with session_scope() as db:
         principal = await require_staff(request, db)
-    if principal.get("role") not in {"admin", "manager", "kitchen"}:
+    if principal.get("role") not in {"admin", "manager", "kitchen", "waiter"}:
         raise HTTPException(status_code=403, detail="Staff access required.")
     outlet = int(principal["outletId"])
 
     def match(table: str, record: Dict[str, Any]) -> bool:
-        return table in ("orders", "order_items") and _int(record.get("restaurant_id")) == outlet
+        return table in ("orders", "order_items", "waiter_table_states") and _int(record.get("restaurant_id")) == outlet
 
     return StreamingResponse(_stream(request, match), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
-@router.get("/session")
+@customer_router.get("/session")
 async def session_events(request: Request, session_id: str, device: str = ""):
     """Customer widget: changes to THIS session's orders and the menu.
 
@@ -115,3 +117,8 @@ def _int(v: Any) -> int:
         return int(v)
     except (TypeError, ValueError):
         return -1
+
+
+# Combined app compatibility; standalone apps mount only the stream they own.
+router.include_router(staff_router)
+router.include_router(customer_router)
