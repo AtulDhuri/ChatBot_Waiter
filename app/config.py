@@ -71,6 +71,18 @@ class Settings(BaseSettings):
         default="gpt-4o-mini",
         validation_alias=AliasChoices("CHAT_MODEL", "OPENAI_CHAT_MODEL"),
     )
+    # Kitchen voice input (Phase 1: speech-to-text only).
+    transcribe_model: str = Field(
+        default="gpt-transcribe", validation_alias="OPENAI_TRANSCRIBE_MODEL"
+    )
+    transcribe_timeout_s: float = Field(
+        default=10.0, validation_alias="OPENAI_TRANSCRIBE_TIMEOUT"
+    )
+    # Kitchen voice commands (Phase 2: interpretation only, nothing executed).
+    # Optional JSON file merged over app/services/voice_lexicon.json.
+    voice_lexicon_path: str = Field(default="", validation_alias="VOICE_LEXICON_PATH")
+    # Let the chat model pick the dish when the rules can't. Off by default.
+    voice_ai_fallback: bool = Field(default=False, validation_alias="VOICE_AI_FALLBACK")
 
     # App
     app_name: str = "DineOS"

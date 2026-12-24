@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" font-family="Inter, 'Segoe UI', Arial, sans-serif">
+  <rect id="Frame" width="1440" height="720" fill="#F3F4F6"/>
+
+  <!-- Header -->
+  <g id="Header">
+    <rect width="1440" height="72" fill="#111827"/>
+    <text x="24" y="46" font-size="26" font-weight="700" fill="#FFFFFF">👨‍🍳 Kitchen Orders</text>
+    <rect x="470" y="18" width="130" height="36" rx="18" fill="#2563EB"/>
+    <text x="535" y="42" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">1 ▶ Start</text>
+    <text x="620" y="43" font-size="20" font-weight="700" fill="#9CA3AF" text-anchor="middle">→</text>
+    <rect x="640" y="18" width="130" height="36" rx="18" fill="#EA580C"/>
+    <text x="705" y="42" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">2 ✔ Ready</text>
+    <text x="790" y="43" font-size="20" font-weight="700" fill="#9CA3AF" text-anchor="middle">→</text>
+    <rect x="810" y="18" width="130" height="36" rx="18" fill="#16A34A"/>
+    <text x="875" y="42" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">3 🍽 Serve</text>
+    <rect x="1010" y="14" width="250" height="44" rx="12" fill="#374151"/>
+    <text x="1135" y="42" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">➕ Pretend a new order</text>
+    <rect x="1276" y="14" width="140" height="44" rx="12" fill="#374151"/>
+    <text x="1346" y="42" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">🔔 Sound on</text>
+  </g>
+
+  <!-- Legend -->
+  <g id="Legend">
+    <rect x="24" y="84" width="1392" height="40" rx="12" fill="#FFFFFF"/>
+    <text x="44" y="110" font-size="16" fill="#1F2937">🌶 spicy      🧅 no onion      🥜 allergy – be careful!      ⏱ green = fresh, yellow = hurry, red = late</text>
+  </g>
+
+  <!-- Column headings -->
+  <g id="Column headings" font-size="24" font-weight="700">
+    <text x="24" y="170" fill="#2563EB">🆕 New</text>
+    <rect x="128" y="148" width="40" height="30" rx="15" fill="#FFFFFF"/>
+    <text x="148" y="170" font-size="18" fill="#1F2937" text-anchor="middle">1</text>
+
+    <text x="504" y="170" fill="#EA580C">🔥 Cooking</text>
+    <rect x="650" y="148" width="40" height="30" rx="15" fill="#FFFFFF"/>
+    <text x="670" y="170" font-size="18" fill="#1F2937" text-anchor="middle">1</text>
+
+    <text x="984" y="170" fill="#16A34A">✅ Ready to serve</text>
+    <rect x="1186" y="148" width="40" height="30" rx="15" fill="#FFFFFF"/>
+    <text x="1206" y="170" font-size="18" fill="#1F2937" text-anchor="middle">1</text>
+  </g>
+
+  <!-- ================= Card 1: NEW (Table 5) ================= -->
+  <g id="Order card – New">
+    <rect x="24" y="190" width="432" height="400" rx="18" fill="#2563EB"/>
+    <rect x="24" y="198" width="432" height="392" rx="16" fill="#FFFFFF"/>
+    <text x="40" y="242" font-size="30" font-weight="800" fill="#1F2937">Table 5</text>
+    <text x="170" y="230" font-size="16" font-weight="700" fill="#1F2937">🪑 Eat here</text>
+    <text x="170" y="250" font-size="13" fill="#6B7280">Order #101</text>
+    <rect x="340" y="212" width="100" height="36" rx="12" fill="#DCFCE7"/>
+    <text x="390" y="236" font-size="18" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 2 min</text>
+
+    <!-- item A -->
+    <rect x="24" y="266" width="432" height="132" fill="#FFFFFF"/>
+    <line x1="24" y1="266" x2="456" y2="266" stroke="#F3F4F6" stroke-width="2"/>
+    <text x="40" y="326" font-size="40">🍲</text>
+    <rect x="96" y="282" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="114" y="302" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">1×</text>
+    <text x="140" y="304" font-size="20" font-weight="800" fill="#1F2937">Paneer Masala</text>
+    <rect x="96" y="320" width="84" height="28" rx="14" fill="#EEF2FF"/>
+    <text x="108" y="339" font-size="14" font-weight="600" fill="#3730A3">🌶 Spicy</text>
+    <rect x="188" y="320" width="108" height="28" rx="14" fill="#EEF2FF"/>
+    <text x="200" y="339" font-size="14" font-weight="600" fill="#3730A3">🧅 No onion</text>
+    <text x="96" y="370" font-size="14" font-weight="700" fill="#2563EB">Waiting. Tap Start to begin cooking.</text>
+    <rect x="96" y="380" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="172" y="380" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="248" y="380" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="336" y="288" width="104" height="88" rx="16" fill="#2563EB"/>
+    <text x="388" y="328" font-size="28" fill="#FFFFFF" text-anchor="middle">▶</text>
+    <text x="388" y="358" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Start</text>
+
+    <!-- item B -->
+    <line x1="24" y1="398" x2="456" y2="398" stroke="#F3F4F6" stroke-width="2"/>
+    <text x="40" y="458" font-size="40">🫓</text>
+    <rect x="96" y="414" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="114" y="434" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">2×</text>
+    <text x="140" y="436" font-size="20" font-weight="800" fill="#1F2937">Butter Naan</text>
+    <rect x="96" y="452" width="168" height="28" rx="14" fill="#F3F4F6"/>
+    <text x="108" y="471" font-size="14" font-weight="600" fill="#6B7280">✨ Plain – no changes</text>
+    <text x="96" y="502" font-size="14" font-weight="700" fill="#2563EB">Waiting. Tap Start to begin cooking.</text>
+    <rect x="96" y="512" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="172" y="512" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="248" y="512" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="336" y="420" width="104" height="88" rx="16" fill="#2563EB"/>
+    <text x="388" y="460" font-size="28" fill="#FFFFFF" text-anchor="middle">▶</text>
+    <text x="388" y="490" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Start</text>
+
+    <rect x="40" y="530" width="400" height="44" rx="14" fill="#2563EB"/>
+    <text x="240" y="558" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">▶ Start everything</text>
+  </g>
+
+  <!-- ================= Card 2: COOKING (Table 2) ================= -->
+  <g id="Order card – Cooking">
+    <rect x="504" y="190" width="432" height="400" rx="18" fill="#EA580C"/>
+    <rect x="504" y="198" width="432" height="392" rx="16" fill="#FFFFFF"/>
+    <text x="520" y="242" font-size="30" font-weight="800" fill="#1F2937">Table 2</text>
+    <text x="650" y="230" font-size="16" font-weight="700" fill="#1F2937">🪑 Eat here</text>
+    <text x="650" y="250" font-size="13" fill="#6B7280">Order #102</text>
+    <rect x="820" y="212" width="100" height="36" rx="12" fill="#FEF9C3"/>
+    <text x="870" y="236" font-size="18" font-weight="800" fill="#A16207" text-anchor="middle">⏱ 7 min</text>
+
+    <!-- item A (allergy) -->
+    <rect x="504" y="266" width="432" height="132" fill="#FFF7ED"/>
+    <text x="520" y="326" font-size="40">🥗</text>
+    <rect x="576" y="282" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="594" y="302" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">1×</text>
+    <text x="620" y="304" font-size="20" font-weight="800" fill="#1F2937">Peanut Chaat</text>
+    <rect x="576" y="320" width="204" height="28" rx="14" fill="#FEE2E2"/>
+    <text x="588" y="339" font-size="14" font-weight="800" fill="#DC2626">🥜 Allergy: peanuts ⚠</text>
+    <text x="576" y="370" font-size="14" font-weight="700" fill="#EA580C">Cooking now. Tap Ready when done.</text>
+    <rect x="576" y="380" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="652" y="380" width="72" height="6" rx="3" fill="#EA580C"/>
+    <rect x="728" y="380" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="816" y="288" width="104" height="88" rx="16" fill="#EA580C"/>
+    <text x="868" y="328" font-size="28" fill="#FFFFFF" text-anchor="middle">✔</text>
+    <text x="868" y="358" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Ready</text>
+
+    <!-- item B -->
+    <rect x="504" y="398" width="432" height="132" fill="#FFF7ED"/>
+    <line x1="504" y1="398" x2="936" y2="398" stroke="#F3F4F6" stroke-width="2"/>
+    <text x="520" y="458" font-size="40">🥤</text>
+    <rect x="576" y="414" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="594" y="434" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">2×</text>
+    <text x="620" y="436" font-size="20" font-weight="800" fill="#1F2937">Mango Lassi</text>
+    <rect x="576" y="452" width="124" height="28" rx="14" fill="#EEF2FF"/>
+    <text x="588" y="471" font-size="14" font-weight="600" fill="#3730A3">📝 Less sugar</text>
+    <text x="576" y="502" font-size="14" font-weight="700" fill="#EA580C">Cooking now. Tap Ready when done.</text>
+    <rect x="576" y="512" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="652" y="512" width="72" height="6" rx="3" fill="#EA580C"/>
+    <rect x="728" y="512" width="72" height="6" rx="3" fill="#E5E7EB"/>
+    <rect x="816" y="420" width="104" height="88" rx="16" fill="#EA580C"/>
+    <text x="868" y="460" font-size="28" fill="#FFFFFF" text-anchor="middle">✔</text>
+    <text x="868" y="490" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Ready</text>
+
+    <rect x="520" y="530" width="400" height="44" rx="14" fill="#EA580C"/>
+    <text x="720" y="558" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">✔ Ready everything</text>
+  </g>
+
+  <!-- ================= Card 3: READY (Parcel) ================= -->
+  <g id="Order card – Ready">
+    <rect x="984" y="190" width="432" height="400" rx="18" fill="#16A34A"/>
+    <rect x="984" y="198" width="432" height="392" rx="16" fill="#FFFFFF"/>
+    <text x="1000" y="242" font-size="30" font-weight="800" fill="#1F2937">Parcel</text>
+    <text x="1130" y="230" font-size="16" font-weight="700" fill="#1F2937">🥡 Take away</text>
+    <text x="1130" y="250" font-size="13" fill="#6B7280">Order #103</text>
+    <rect x="1300" y="212" width="100" height="36" rx="12" fill="#FEE2E2"/>
+    <text x="1350" y="236" font-size="18" font-weight="800" fill="#DC2626" text-anchor="middle">⏱ 14 min</text>
+
+    <!-- item A -->
+    <rect x="984" y="266" width="432" height="132" fill="#F0FDF4"/>
+    <text x="1000" y="326" font-size="40">🍔</text>
+    <rect x="1056" y="282" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="1074" y="302" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">2×</text>
+    <text x="1100" y="304" font-size="20" font-weight="800" fill="#1F2937">Veg Burger</text>
+    <rect x="1056" y="320" width="108" height="28" rx="14" fill="#EEF2FF"/>
+    <text x="1068" y="339" font-size="14" font-weight="600" fill="#3730A3">🧅 No onion</text>
+    <rect x="1172" y="320" width="112" height="28" rx="14" fill="#EEF2FF"/>
+    <text x="1184" y="339" font-size="14" font-weight="600" fill="#3730A3">🧀 Cheese</text>
+    <text x="1056" y="370" font-size="14" font-weight="700" fill="#16A34A">Done! Take it to the table.</text>
+    <rect x="1056" y="380" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="1132" y="380" width="72" height="6" rx="3" fill="#EA580C"/>
+    <rect x="1208" y="380" width="72" height="6" rx="3" fill="#16A34A"/>
+    <rect x="1296" y="288" width="104" height="88" rx="16" fill="#16A34A"/>
+    <text x="1348" y="328" font-size="28" fill="#FFFFFF" text-anchor="middle">🍽</text>
+    <text x="1348" y="358" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Serve</text>
+
+    <!-- item B -->
+    <rect x="984" y="398" width="432" height="132" fill="#F0FDF4"/>
+    <line x1="984" y1="398" x2="1416" y2="398" stroke="#F3F4F6" stroke-width="2"/>
+    <text x="1000" y="458" font-size="40">🍟</text>
+    <rect x="1056" y="414" width="36" height="28" rx="8" fill="#111827"/>
+    <text x="1074" y="434" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">1×</text>
+    <text x="1100" y="436" font-size="20" font-weight="800" fill="#1F2937">French Fries</text>
+    <rect x="1056" y="452" width="168" height="28" rx="14" fill="#F3F4F6"/>
+    <text x="1068" y="471" font-size="14" font-weight="600" fill="#6B7280">✨ Plain – no changes</text>
+    <text x="1056" y="502" font-size="14" font-weight="700" fill="#16A34A">Done! Take it to the table.</text>
+    <rect x="1056" y="512" width="72" height="6" rx="3" fill="#2563EB"/>
+    <rect x="1132" y="512" width="72" height="6" rx="3" fill="#EA580C"/>
+    <rect x="1208" y="512" width="72" height="6" rx="3" fill="#16A34A"/>
+    <rect x="1296" y="420" width="104" height="88" rx="16" fill="#16A34A"/>
+    <text x="1348" y="460" font-size="28" fill="#FFFFFF" text-anchor="middle">🍽</text>
+    <text x="1348" y="490" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">Serve</text>
+
+    <rect x="1000" y="530" width="400" height="44" rx="14" fill="#16A34A"/>
+    <text x="1200" y="558" font-size="18" font-weight="800" fill="#FFFFFF" text-anchor="middle">🍽 Serve everything</text>
+  </g>
+
+  <!-- Undo toast -->
+  <g id="Undo toast">
+    <rect x="520" y="630" width="400" height="56" rx="14" fill="#111827"/>
+    <text x="540" y="665" font-size="17" font-weight="700" fill="#FFFFFF">Peanut Chaat started 🔥</text>
+    <rect x="800" y="642" width="108" height="32" rx="10" fill="#FACC15"/>
+    <text x="854" y="664" font-size="16" font-weight="800" fill="#111827" text-anchor="middle">↩ Undo</text>
+  </g>
+</svg>

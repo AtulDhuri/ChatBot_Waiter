@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineOS demo – Waiter phone + Kitchen screen (live)</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#1f2937;color:#fff;display:flex;flex-direction:column}
+  button,a{font:inherit;cursor:pointer;border:0;text-decoration:none}
+  .bar{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#111827;flex-wrap:wrap}
+  .bar b{font-size:18px}
+  .steps{display:flex;gap:8px;flex-wrap:wrap;flex:1;font-size:14px}
+  .steps span{background:#374151;border-radius:999px;padding:6px 12px}
+  .bar button,.bar a{background:#facc15;color:#111827;border-radius:10px;padding:8px 14px;font-weight:800;font-size:14px}
+  .bar a{background:#e5e7eb}
+  .stage{flex:1;display:flex;gap:18px;padding:16px;min-height:0;align-items:stretch}
+  .side{display:flex;flex-direction:column;gap:8px;min-height:0}
+  .side h2{margin:0;font-size:18px;display:flex;align-items:center;gap:8px;color:#d1d5db}
+  .phone{width:410px;flex:none;height:min(864px,100%);border:10px solid #000;border-radius:40px;overflow:hidden;background:#000;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  .phone iframe,.kitchen iframe{width:100%;height:100%;border:0;display:block;background:#f3f4f6}
+  .kitchen{flex:1;min-width:0;border:10px solid #000;border-radius:26px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  .side.k{flex:1;min-width:0}
+  .side.w{height:100%}
+  .arrow{align-self:center;font-size:40px;color:#9ca3af;flex:none}
+  @media (max-width: 1100px){ .arrow{display:none} .stage{gap:10px;padding:10px} .phone{width:360px} }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <b>🍽 DineOS live demo</b>
+    <div class="steps">
+      <span>1️⃣ Waiter: tap a table, tap dish pictures, ▶ Send</span>
+      <span>2️⃣ Kitchen: it appears in ⏳ (totals, no table numbers)</span>
+      <span>3️⃣ Kitchen: ▶🔥 then ▶🔔</span>
+      <span>4️⃣ Waiter: 🔔 Take food ▶ 🍽</span>
+      <span>5️⃣ Waiter: 🧾 Bill ▶ 💵/📱/💳 ▶ ✅ Paid</span>
+      <span>6️⃣ Waiter: tap 🧹 table after cleaning ▶ free</span>
+    </div>
+    <a href="waiter-simple.html" target="_blank">Waiter full screen</a>
+    <a href="kot-simple.html" target="_blank">Kitchen full screen</a>
+    <button id="reset">↺ Reset demo</button>
+  </div>
+  <div class="stage">
+    <div class="side w">
+      <h2>🧑‍🍳 Waiter phone</h2>
+      <div class="phone"><iframe src="waiter-simple.html?embed=1" title="Waiter phone"></iframe></div>
+    </div>
+    <div class="arrow">⇄</div>
+    <div class="side k">
+      <h2>👨‍🍳 Kitchen screen</h2>
+      <div class="kitchen"><iframe src="kot-simple.html?embed=1" title="Kitchen screen"></iframe></div>
+    </div>
+  </div>
+<script src="js/demo-kot-store.js"></script>
+<script>
+  // Both frames watch the same store, so resetting it here resets both.
+  document.getElementById('reset').addEventListener('click', function(){
+    window.DemoStore.reset();
+    [].forEach.call(document.querySelectorAll('iframe'), function(f){ f.src = f.src; });
+  });
+</script>
+</body>
+</html>

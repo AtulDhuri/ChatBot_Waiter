@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen Orders – Easy KOT (interactive prototype)</title>
+<style>
+  :root{
+    --new:#2563eb; --new-bg:#dbeafe; --cook:#ea580c; --cook-bg:#ffedd5; --ready:#16a34a; --ready-bg:#dcfce7;
+    --warn:#dc2626; --warn-bg:#fee2e2; --amber:#f59e0b; --amber-bg:#fef9c3; --amber-fg:#a16207;
+    --ink:#1f2937; --grey:#6b7280; --bg:#f3f4f6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#e5e7eb;color:var(--ink);font-size:17px}
+  button{font:inherit;cursor:pointer;border:0}
+  button:focus-visible{outline:4px solid #facc15;outline-offset:2px}
+
+  /* ---------- demo bar (not part of the product screen) ---------- */
+  .demo{background:#fff;border-bottom:1px solid #d1d5db;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .demo b{margin-right:4px}
+  .demo .grp{display:flex;background:#f3f4f6;border-radius:12px;padding:3px}
+  .demo .grp button{background:transparent;padding:8px 14px;border-radius:10px;font-weight:700;font-size:15px;color:#374151}
+  .demo .grp button.on{background:#111827;color:#fff}
+  .demo .tool{background:#facc15;color:#111827;font-weight:800;padding:10px 16px;border-radius:12px;font-size:15px}
+  .demo .tool.sec{background:#e5e7eb}
+  .demo .sp{flex:1}
+  .welcome{background:#fef9c3;border-bottom:1px solid #fde68a;padding:10px 16px;font-size:15px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .welcome button{background:#111827;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700}
+  .welcome .x{background:transparent;color:#92400e;margin-left:auto;font-size:20px;padding:0 8px}
+
+  /* ---------- device frame ---------- */
+  .stage{padding:16px}
+  .app{container-type:inline-size;container-name:kot;background:var(--bg);margin:0 auto;position:relative;
+       width:100%;max-width:1440px;border-radius:12px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,.18)}
+  .stage.tablet .app{max-width:834px;height:min(1112px,calc(100vh - 150px));overflow:auto;border:10px solid #111827;border-radius:30px}
+  .stage.mobile .app{max-width:390px;height:min(844px,calc(100vh - 150px));overflow:auto;border:10px solid #111827;border-radius:36px}
+
+  /* ---------- header ---------- */
+  .top{background:#111827;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5;min-height:64px}
+  .top h1{font-size:24px;margin:0;flex:1}
+  .back{background:#374151;color:#fff;padding:10px 16px;border-radius:12px;font-weight:700;font-size:16px}
+  .back:hover{background:#4b5563}
+  .steps{display:flex;gap:6px;align-items:center;font-weight:700;font-size:14px;color:#d1d5db}
+  .steps span{padding:5px 11px;border-radius:999px;color:#fff}
+  .s1{background:var(--new)} .s2{background:var(--cook)} .s3{background:var(--ready)}
+  .view{display:none;padding:16px 20px 28px}
+  .view.on{display:block}
+
+  /* ---------- totals + legend ---------- */
+  .totals{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+  .tot{border-radius:999px;padding:10px 20px;font-weight:800;font-size:19px}
+  .tot.n{background:var(--new-bg);color:var(--new)} .tot.c{background:var(--cook-bg);color:var(--cook)} .tot.r{background:var(--ready-bg);color:var(--ready)}
+  .totals .tap{margin-left:auto;color:var(--grey);font-size:15px}
+  .legend{margin-top:18px;color:var(--grey);font-size:15px;display:flex;gap:16px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:3px solid}
+  .legend .g i{border-color:var(--ready)} .legend .y i{border-color:var(--amber)} .legend .r i{border-color:var(--warn)} .legend .e i{border:3px dashed #9ca3af}
+
+  /* ---------- department tiles (page 1) ---------- */
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .tile{position:relative;background:#fff;border:4px solid var(--ready);border-radius:20px;padding:16px 18px;text-align:left;color:inherit;
+        display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"emo nm num" "pills pills pills" "tm tm go";gap:10px 12px;align-items:center;
+        transition:transform .12s, box-shadow .12s}
+  .tile:hover:not(:disabled){transform:translateY(-3px);box-shadow:0 8px 18px rgba(0,0,0,.15)}
+  .tile:active:not(:disabled){transform:scale(.98)}
+  .tile.mid{border-color:var(--amber)} .tile.late{border-color:var(--warn)}
+  .tile.allready{background:#f0fdf4}
+  .tile.empty{background:#f3f4f6;border:4px dashed #d1d5db;cursor:default;color:#9ca3af}
+  .tile .emo{grid-area:emo;font-size:48px;line-height:1}
+  .tile .nm{grid-area:nm;font-weight:800;font-size:22px;line-height:1.15}
+  .tile .nm small{display:block;font-weight:400;font-size:14px;color:var(--grey);margin-top:2px}
+  .tile .num{grid-area:num;font-size:48px;font-weight:800;line-height:1;color:#111827}
+  .tile .pills{grid-area:pills;display:flex;gap:8px}
+  .pill{flex:1;text-align:center;border-radius:999px;padding:6px 4px;font-weight:800;font-size:17px;white-space:nowrap}
+  .pill.n{background:var(--new-bg);color:var(--new)} .pill.c{background:var(--cook-bg);color:var(--cook)} .pill.r{background:var(--ready-bg);color:var(--ready)} .pill.z{background:#f3f4f6;color:#9ca3af}
+  .tile .tm{grid-area:tm;justify-self:start;border-radius:12px;padding:8px 14px;font-weight:800;font-size:16px}
+  .tm.ok{background:var(--ready-bg);color:var(--ready)} .tm.mid{background:var(--amber-bg);color:var(--amber-fg)} .tm.late{background:var(--warn-bg);color:var(--warn);animation:blink 1.2s infinite}
+  @keyframes blink{50%{opacity:.6}}
+  .tile .go{grid-area:go;background:#111827;color:#fff;border-radius:12px;padding:10px 18px;font-weight:800;white-space:nowrap}
+  .tile .tm{white-space:nowrap}
+  .chip{white-space:nowrap}
+  .tile.empty .none{grid-column:1/-1;grid-row:2/4;text-align:center;font-size:24px;font-weight:700;align-self:center}
+  .tile.flash{animation:flash 1.2s ease 2}
+  @keyframes flash{50%{box-shadow:0 0 0 8px rgba(37,99,235,.35)}}
+  .finger{position:absolute;right:6px;bottom:-26px;font-size:40px;animation:bounce 1s infinite;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
+  @keyframes bounce{50%{transform:translateY(-10px)}}
+
+  /* ---------- dish cards (page 2) ---------- */
+  .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:center}
+  .f{border-radius:999px;padding:10px 20px;font-weight:800;font-size:18px;background:#fff;color:var(--ink);border:3px solid transparent}
+  .f.n{background:var(--new-bg);color:var(--new)} .f.c{background:var(--cook-bg);color:var(--cook)} .f.r{background:var(--ready-bg);color:var(--ready)}
+  .f.on{border-color:#111827;box-shadow:0 2px 0 #111827}
+  .filters .hint{margin-left:auto;color:var(--grey);font-size:15px}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{position:relative;background:#fff;border-radius:16px;padding:14px 16px 14px 28px;display:grid;
+        grid-template-columns:auto 1fr auto auto;grid-template-areas:"emo main side act";gap:14px;align-items:center;box-shadow:0 2px 8px rgba(0,0,0,.1);overflow:hidden;transition:opacity .35s, transform .35s}
+  .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;background:var(--new)}
+  .card.cook{background:#fff7ed} .card.cook::before{background:var(--cook)}
+  .card.ready{background:#f0fdf4} .card.ready::before{background:var(--ready)}
+  .card.pop{animation:pop .4s ease} @keyframes pop{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
+  .card.out{opacity:0;transform:translateX(40px)}
+  .card .emo{grid-area:emo;font-size:44px;line-height:1}
+  .card .main{grid-area:main;min-width:0}
+  .qty{display:inline-block;background:#111827;color:#fff;border-radius:9px;padding:1px 10px;margin-right:8px;font-weight:700;font-size:16px}
+  .card .nm{font-size:22px;font-weight:800}
+  .where{color:var(--grey);font-size:15px;margin-top:3px}
+  .var{display:flex;align-items:flex-start;gap:8px;margin-top:7px}
+  .var>b{background:#111827;color:#fff;border-radius:8px;padding:2px 8px;font-size:15px}
+  .var .chips{margin-top:0}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+  .chip{background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 12px;font-size:15px;font-weight:600}
+  .chip.danger{background:var(--warn-bg);color:var(--warn);font-weight:800}
+  .chip.none{background:#f3f4f6;color:var(--grey)}
+  .bars{display:flex;gap:4px;margin-top:9px;max-width:320px}
+  .bars i{flex:1;height:7px;border-radius:4px;background:#e5e7eb}
+  .bars i.b1{background:var(--new)} .bars i.b2{background:var(--cook)} .bars i.b3{background:var(--ready)}
+  .side{grid-area:side;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .side .tm{border-radius:10px;padding:5px 12px;font-weight:800;font-size:15px}
+  .lbl{border-radius:999px;padding:4px 12px;font-size:13px;font-weight:800}
+  .card .lbl{background:var(--new-bg);color:var(--new)} .card.cook .lbl{background:var(--cook-bg);color:var(--cook)} .card.ready .lbl{background:var(--ready-bg);color:var(--ready)}
+  .act{grid-area:act;min-width:108px;min-height:88px;border-radius:16px;color:#fff;font-size:19px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+       box-shadow:0 4px 0 rgba(0,0,0,.25);background:var(--new);transition:transform .08s}
+  .act:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+  .act .big{font-size:30px;line-height:1}
+  .card.cook .act{background:var(--cook)} .card.ready .act{background:var(--ready)}
+  .empty-state{background:#fff;border:3px dashed #d1d5db;border-radius:18px;padding:36px;text-align:center;font-size:20px;grid-column:1/-1}
+  .empty-state button{margin-top:14px;background:#111827;color:#fff;border-radius:12px;padding:12px 20px;font-weight:800}
+
+  .bulk{position:sticky;bottom:0;z-index:4;display:flex;gap:12px;padding:12px 20px;background:rgba(243,244,246,.96);border-top:1px solid #d1d5db}
+  .bulk button{flex:1;border-radius:16px;padding:16px 10px;color:#fff;font-weight:800;font-size:18px;box-shadow:0 4px 0 rgba(0,0,0,.2)}
+  .bulk .b1{background:var(--new)} .bulk .b2{background:var(--cook)} .bulk .b3{background:var(--ready)}
+  .bulk button.dis{background:#d1d5db;color:#6b7280;box-shadow:none;cursor:not-allowed}
+
+  /* ---------- toast + tour ---------- */
+  .toast{position:fixed;left:50%;bottom:92px;transform:translate(-50%,160px);background:#111827;color:#fff;padding:12px 18px;border-radius:14px;display:flex;gap:14px;align-items:center;transition:transform .25s;z-index:30;font-weight:700;max-width:92vw}
+  .toast.show{transform:translate(-50%,0)}
+  .toast button{background:#facc15;border-radius:10px;padding:8px 14px;font-weight:800}
+  .tour{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:min(560px,94vw);background:#fff;border:4px solid #facc15;border-radius:18px;padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.35);z-index:40;display:none}
+  .tour.on{display:block}
+  .tour h3{margin:0 0 6px;font-size:20px}
+  .tour p{margin:0 0 12px;font-size:17px;line-height:1.4}
+  .tour .row{display:flex;gap:8px;align-items:center}
+  .tour .row span{color:var(--grey);font-size:14px;margin-right:auto}
+  .tour button{border-radius:10px;padding:9px 16px;font-weight:800;background:#e5e7eb}
+  .tour .nx{background:#111827;color:#fff}
+  .hl{outline:5px solid #facc15 !important;outline-offset:4px;animation:hlp 1s infinite;position:relative;z-index:3}
+  @keyframes hlp{50%{outline-color:#f97316}}
+
+  /* ---------- tablet: container narrower than 1000px ---------- */
+  @container kot (max-width: 999px){
+    .tiles{grid-template-columns:1fr 1fr}
+    .cards{grid-template-columns:1fr}
+  }
+  /* ---------- phone: container narrower than 560px ---------- */
+  @container kot (max-width: 560px){
+    .top{padding:10px 12px;min-height:56px} .top h1{font-size:19px}
+    .steps{display:none}
+    .back{padding:8px 14px;font-size:20px} .back span{display:none}
+    .view{padding:12px 12px 20px}
+    .tot{padding:8px 12px;font-size:15px} .totals .tap{display:none}
+    .tiles{gap:12px}
+    .tile{padding:12px;border-width:3px;gap:8px 6px;grid-template-columns:1fr auto;grid-template-areas:"emo num" "nm nm" "pills pills" "tm go"}
+    .tile .emo{font-size:34px} .tile .num{font-size:34px} .tile .nm{font-size:16px} .tile .nm small{display:none}
+    .pill{font-size:13px;padding:4px 0}
+    .tile .tm{font-size:13px;padding:5px 9px;border-radius:9px}
+    .tile .go{border-radius:50%;width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;font-size:20px;justify-self:end}
+    .tile .go b{display:none}
+    .tile.empty .none{font-size:15px}
+    .filters{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px}
+    .f{padding:8px 10px;font-size:14px;white-space:nowrap;flex:none} .filters .hint{display:none}
+    .card{grid-template-columns:auto 1fr;grid-template-areas:"emo main" "act act";gap:8px 10px;padding:12px 12px 12px 22px}
+    .card .main > div:first-child{padding-right:84px}
+    .side{position:absolute;top:10px;right:10px}
+    .card .emo{font-size:34px} .card .nm{font-size:17px}
+    .act{flex-direction:row;gap:10px;min-height:48px;min-width:0;width:100%;font-size:19px} .act .big{font-size:22px}
+    .side .lbl{display:none}
+    .bulk{padding:10px 12px;gap:8px} .bulk button{font-size:14px;padding:14px 4px}
+    .bulk .w{display:none}
+  }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>🍽 KOT prototype</b>
+  <div class="grp" id="devices" role="group" aria-label="Screen size">
+    <button data-dev="auto" class="on">🖥 Full screen</button>
+    <button data-dev="tablet">📱 Tablet</button>
+    <button data-dev="mobile">📲 Phone</button>
+  </div>
+  <button class="tool" id="tourBtn">▶ Take the 1-minute tour</button>
+  <span class="sp"></span>
+  <button class="tool sec" id="newOrder">➕ Pretend a new order</button>
+  <button class="tool sec" id="sound" aria-pressed="true">🔔 Sound on</button>
+  <button class="tool sec" id="reset">↺ Reset</button>
+</div>
+<div class="welcome" id="welcome">
+  <span>👋 <b>New here?</b> This is a <b>2-page</b> kitchen screen: <b>1.</b> pick a department → <b>2.</b> tap the big button on each dish. Everything is clickable.</span>
+  <button id="welcomeTour">Show me how</button>
+  <button class="x" id="welcomeX" aria-label="Close">✕</button>
+</div>
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+
+    <!-- PAGE 1 -->
+    <header class="top" id="top1">
+      <h1>👨‍🍳 Departments</h1>
+      <div class="steps"><span class="s1">1 ▶ Start</span>→<span class="s2">2 ✔ Ready</span>→<span class="s3">3 🍽 Serve</span></div>
+    </header>
+    <section class="view on" id="view-depts">
+      <div class="totals" id="totals"></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="legend">
+        <span class="g"><i></i>fresh</span><span class="y"><i></i>hurry</span><span class="r"><i></i>late</span><span class="e"><i></i>nothing to cook</span>
+      </div>
+    </section>
+
+    <!-- PAGE 2 -->
+    <header class="top" id="top2" style="display:none">
+      <button class="back" id="backBtn" aria-label="Back to all departments">‹<span> All departments</span></button>
+      <h1 id="dTitle"></h1>
+      <div class="steps"><span class="s1">1 ▶ Start</span>→<span class="s2">2 ✔ Ready</span>→<span class="s3">3 🍽 Serve</span></div>
+    </header>
+    <section class="view" id="view-detail">
+      <div class="filters" id="filters"></div>
+      <div class="cards" id="cards"></div>
+    </section>
+    <div class="bulk" id="bulk" style="display:none"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="undo">↩ Undo</button></div>
+<div class="tour" id="tour" role="dialog" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+  var NEXT = {new:'cook', cook:'ready', ready:'served'};
+  var ST = {
+    new:   {cls:'start', icon:'▶', verb:'Start', label:'WAITING', word:'started 🔥'},
+    cook:  {cls:'ready', icon:'✔', verb:'Ready', label:'COOKING', word:'is ready ✅'},
+    ready: {cls:'serve', icon:'🍽', verb:'Serve', label:'DONE ✓',  word:'served 🍽'}
+  };
+  var NOTE_RULES = [
+    [/allerg|nut|peanut|gluten|lactose|soy/i,'🥜',true],[/extra spicy|very spicy/i,'🌶🌶',false],[/spicy|hot/i,'🌶',false],
+    [/mild|less spicy/i,'🙂',false],[/no onion/i,'🧅',false],[/no garlic/i,'🧄',false],[/extra cheese|cheese/i,'🧀',false],
+    [/jain/i,'🌿',false],[/less oil/i,'💧',false],[/pack|parcel/i,'📦',false],[/less sugar|no sugar/i,'🍬',false],[/ice/i,'🧊',false]
+  ];
+  var PLAIN = [];
+
+  var seq, depts, lastUndo, soundOn = true, openId = null, filter = 'all', fresh = {}, firstTap = true;
+
+  function ago(m){ return Date.now() - m*60000; }
+  function it(e,q,n,where,notes,st,m){ seq++; return {id:seq,e:e,q:q,n:n,where:where,notes:notes,st:st,at:ago(m)}; }
+  function seed(){
+    seq = 100;
+    depts = [
+      {id:'tandoor',name:'Tandoor',e:'🔥',items:[
+        it('🍗',2,'Chicken Tikka','🪑 Table 5 · #101',['Spicy'],'new',12),
+        it('🫓',4,'Butter Naan','🪑 Table 5 · #101',PLAIN,'cook',12),
+        it('🥩',1,'Seekh Kebab','🪑 Table 2 · #102',['Allergy: nuts'],'cook',7),
+        it('🍗',1,'Tandoori Chicken','🥡 Parcel · #103',['Pack separately'],'cook',6),
+        it('🧀',2,'Paneer Tikka','🪑 Table 9 · #104',['No onion'],'new',3),
+        it('🫓',3,'Garlic Naan','🪑 Table 2 · #102',PLAIN,'ready',2)]},
+      {id:'curry',name:'Curry',e:'🍲',items:[
+        it('🍲',1,'Paneer Masala','🪑 Table 5 · #101',['Spicy','No onion'],'new',4),
+        it('🍲',2,'Dal Makhani','🪑 Table 9 · #104',PLAIN,'new',3),
+        it('🥬',1,'Palak Paneer','🪑 Table 2 · #102',['Jain'],'new',3),
+        it('🍗',2,'Chicken Curry','🪑 Table 4 · #105',['Extra spicy'],'cook',2),
+        it('🥚',1,'Egg Curry','🥡 Parcel · #103',['Pack separately'],'cook',2)]},
+      {id:'chinese',name:'Chinese',e:'🥡',items:[
+        it('🍝',2,'Hakka Noodles','🪑 Table 3 · #106',['Less oil'],'cook',8),
+        it('🥟',1,'Veg Manchurian','🪑 Table 3 · #106',PLAIN,'cook',6),
+        it('🌯',3,'Spring Rolls','🪑 Table 8 · #107',PLAIN,'ready',5),
+        it('🍚',1,'Fried Rice','🪑 Table 8 · #107',['Allergy: soy'],'new',1)]},
+      {id:'beverages',name:'Beverages',e:'🥤',items:[
+        it('🥤',2,'Mango Lassi','🪑 Table 2 · #102',['Less sugar'],'ready',2),
+        it('☕',3,'Masala Chai','🪑 Table 5 · #101',PLAIN,'ready',1),
+        it('🧋',1,'Cold Coffee','🪑 Table 9 · #104',['Extra ice'],'ready',1)]},
+      {id:'rice',name:'Rice & Biryani',e:'🍛',items:[
+        it('🍛',2,'Chicken Biryani','🪑 Table 8 · #107',['Extra spicy'],'cook',9),
+        it('🍚',1,'Veg Pulao','🪑 Table 4 · #105',PLAIN,'cook',5),
+        it('🍚',2,'Jeera Rice','🪑 Table 5 · #101',PLAIN,'new',2)]},
+      {id:'fry',name:'Fry Station',e:'🍟',items:[
+        it('🍟',1,'French Fries','🥡 Parcel · #103',PLAIN,'cook',5),
+        it('🧅',2,'Onion Rings','🪑 Table 3 · #106',PLAIN,'ready',3)]},
+      {id:'desserts',name:'Desserts',e:'🍨',items:[
+        it('🍡',2,'Gulab Jamun','🪑 Table 2 · #102',PLAIN,'new',1),
+        it('🍨',3,'Ice Cream','🪑 Table 9 · #104',['Chocolate'],'new',1)]},
+      {id:'salad',name:'Salad & Cold',e:'🥗',items:[]}
+    ];
+  }
+
+  var SAMPLES = [
+    ['curry','🍲',1,'Dal Tadka','🪑 Table 12 · #110',[]],
+    ['tandoor','🍗',2,'Chicken Tikka','🪑 Table 7 · #111',['Extra spicy']],
+    ['chinese','🍝',1,'Schezwan Noodles','🪑 Table 6 · #112',['Spicy']],
+    ['beverages','🥤',2,'Fresh Lime Soda','🪑 Table 7 · #111',['Less sugar']],
+    ['desserts','🍰',1,'Chocolate Cake','🪑 Table 12 · #110',[]],
+    ['salad','🥗',1,'Green Salad','🪑 Table 6 · #112',[]]
+  ];
+  var sampleIdx = 0;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mins(x){ return Math.max(0, Math.floor((Date.now()-x.at)/60000)); }
+  function urg(m){ return m>=12 ? 'late' : m>=7 ? 'mid' : 'ok'; }
+  /* The chef cooks per dish, not per order: merge every open line of the same
+     dish and status into one group (total qty). Special requests stay as a
+     breakdown; table / order numbers are not shown. */
+  function groups(d){
+    var map = {}, out = [];
+    d.items.forEach(function(i){
+      if(i.st==='served') return;
+      var k = i.n+'|'+i.st, g = map[k];
+      if(!g){ g = map[k] = {key:k, n:i.n, e:i.e, st:i.st, q:0, at:i.at, items:[], vars:{}, order:[]}; out.push(g); }
+      g.q += i.q; g.at = Math.min(g.at, i.at); g.items.push(i);
+      var vk = i.notes.join('|');
+      if(!g.vars[vk]){ g.vars[vk] = {notes:i.notes, q:0}; g.order.push(vk); }
+      g.vars[vk].q += i.q;
+    });
+    return out;
+  }
+  function active(d){ return groups(d); }
+  function cnt(d,st){ return groups(d).filter(function(g){return g.st===st;}).length; }
+  function find(id){ return depts.filter(function(d){return d.id===id;})[0]; }
+
+  function chips(notes){
+    if(!notes.length) return '<span class="chip none">✨ Plain – no changes</span>';
+    return notes.map(function(n){
+      for(var i=0;i<NOTE_RULES.length;i++) if(NOTE_RULES[i][0].test(n)){
+        var d = NOTE_RULES[i][2];
+        return '<span class="chip'+(d?' danger':'')+'">'+NOTE_RULES[i][1]+' '+esc(n)+(d?' ⚠':'')+'</span>';
+      }
+      return '<span class="chip">📝 '+esc(n)+'</span>';
+    }).join('');
+  }
+
+  /* ---------------- page 1 ---------------- */
+  function renderDepts(){
+    var n=0,c=0,r=0;
+    depts.forEach(function(d){ n+=cnt(d,'new'); c+=cnt(d,'cook'); r+=cnt(d,'ready'); });
+    $('totals').innerHTML =
+      '<span class="tot n">🆕 '+n+' New</span><span class="tot c">🔥 '+c+' Cooking</span><span class="tot r">✅ '+r+' Ready</span>'+
+      '<span class="tap">👆 Tap a department to open it</span>';
+    var firstActive = true;
+    $('tiles').innerHTML = depts.map(function(d){
+      var a = active(d);
+      if(!a.length){
+        var all = d.items.length>0;
+        return '<button class="tile empty" disabled data-id="'+d.id+'" aria-label="'+esc(d.name)+': nothing to do"><span class="emo" style="opacity:.45">'+d.e+'</span>'+
+          '<span class="nm">'+esc(d.name)+'<small>nothing to do</small></span><span class="none">'+(all?'🎉 All done':'😴 No orders')+'</span></button>';
+      }
+      var oldest = Math.max.apply(null, a.map(mins)), u = urg(oldest);
+      var allReady = cnt(d,'new')===0 && cnt(d,'cook')===0;
+      function pill(k,em,v){ return '<span class="pill '+(v?k:'z')+'">'+em+' '+v+'</span>'; }
+      var finger = (firstTap && firstActive) ? '<span class="finger" aria-hidden="true">👆</span>' : '';
+      firstActive = false;
+      return '<button class="tile '+u+(allReady?' allready':'')+'" data-id="'+d.id+'" aria-label="Open '+esc(d.name)+', '+a.length+' dishes">'+
+        '<span class="emo">'+d.e+'</span><span class="nm">'+esc(d.name)+'<small>dishes to do</small></span><span class="num">'+a.length+'</span>'+
+        '<span class="pills">'+pill('n','🆕',cnt(d,'new'))+pill('c','🔥',cnt(d,'cook'))+pill('r','✅',cnt(d,'ready'))+'</span>'+
+        '<span class="tm '+u+'">⏱ '+oldest+' min<span class="w"> oldest</span></span><span class="go"><b>Open </b>›</span>'+finger+'</button>';
+    }).join('');
+  }
+
+  /* ---------------- page 2 ---------------- */
+  function renderDetail(){
+    var d = find(openId); if(!d){ show('depts'); return; }
+    $('dTitle').textContent = d.e+' '+d.name;
+    var a = active(d);
+    var tabs = [['all','All',a.length,''],['new','🆕 New',cnt(d,'new'),'n'],['cook','🔥 Cooking',cnt(d,'cook'),'c'],['ready','✅ Ready',cnt(d,'ready'),'r']];
+    $('filters').innerHTML = tabs.map(function(t){
+      return '<button class="f '+t[3]+(filter===t[0]?' on':'')+'" data-f="'+t[0]+'" aria-pressed="'+(filter===t[0])+'">'+t[1]+' '+t[2]+'</button>';
+    }).join('') + '<span class="hint">Oldest order first</span>';
+
+    var list = a.filter(function(i){ return filter==='all' || i.st===filter; }).sort(function(x,y){ return x.at-y.at; });
+    if(!list.length){
+      $('cards').innerHTML = '<div class="empty-state">'+(a.length ? 'Nothing here. Try another tab 👆' :
+        '🎉 <b>All done in '+esc(d.name)+'!</b><br><button data-back="1">‹ Back to all departments</button>')+'</div>';
+    } else {
+      $('cards').innerHTML = list.map(function(i){
+        var s = ST[i.st], m = mins(i), step = i.st==='new'?1:i.st==='cook'?2:3;
+        var isFresh = i.items.some(function(x){return fresh[x.id];});
+        var vars = i.order.length===1
+          ? '<div class="chips">'+chips(i.vars[i.order[0]].notes)+'</div>'
+          : i.order.map(function(vk){
+              return '<div class="var"><b>'+i.vars[vk].q+'×</b><span class="chips">'+chips(i.vars[vk].notes)+'</span></div>';
+            }).join('');
+        return '<article class="card '+i.st+(isFresh?' pop':'')+'" data-g="'+esc(i.key)+'">'+
+          '<div class="emo" aria-hidden="true">'+i.e+'</div>'+
+          '<div class="main"><div><span class="qty">'+i.q+'×</span><span class="nm">'+esc(i.n)+'</span></div>'+
+            vars+
+            '<div class="bars" aria-hidden="true"><i class="b1"></i><i class="'+(step>=2?'b2':'')+'"></i><i class="'+(step>=3?'b3':'')+'"></i></div></div>'+
+          '<div class="side"><span class="tm '+urg(m)+'">⏱ '+m+' min</span><span class="lbl">'+s.label+'</span></div>'+
+          '<button class="act" data-act="1" aria-label="'+s.verb+' '+esc(i.n)+'"><span class="big">'+s.icon+'</span>'+s.verb+'</button></article>';
+      }).join('');
+    }
+    fresh = {};
+
+    var bn=cnt(d,'new'), bc=cnt(d,'cook'), br=cnt(d,'ready');
+    function b(cls,st,txt,n){ return '<button class="'+cls+(n?'':' dis')+'" data-bulk="'+st+'"'+(n?'':' disabled')+'>'+txt+' ('+n+')</button>'; }
+    $('bulk').innerHTML = b('b1','new','▶ Start<span class="w"> all new</span>',bn)+b('b2','cook','✔ Ready<span class="w"> all cooking</span>',bc)+b('b3','ready','🍽 Serve<span class="w"> all ready</span>',br);
+  }
+
+  function show(v){
+    var detail = v==='detail';
+    $('view-depts').classList.toggle('on',!detail); $('view-detail').classList.toggle('on',detail);
+    $('top1').style.display = detail?'none':''; $('top2').style.display = detail?'':'none';
+    $('bulk').style.display = detail?'flex':'none';
+    if(!detail) openId = null;
+    render();
+    $('app').scrollTop = 0;
+  }
+  function render(){ if(openId) renderDetail(); else renderDepts(); }
+  function openDept(id){ openId=id; filter='all'; firstTap=false; show('detail'); }
+
+  /* ---------------- actions ---------------- */
+  function beep(f){
+    if(!soundOn) return;
+    try{ var C=window.AudioContext||window.webkitAudioContext, c=new C(), o=c.createOscillator(), g=c.createGain();
+      o.frequency.value=f||880; g.gain.value=.08; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime+.16); setTimeout(function(){c.close();},400);}catch(e){}
+  }
+  var toastT;
+  function toast(msg, undo){
+    $('toastMsg').textContent = msg; $('undo').style.display = undo?'':'none';
+    var t=$('toast'); t.classList.add('show'); clearTimeout(toastT);
+    toastT=setTimeout(function(){ t.classList.remove('show'); lastUndo=null; }, 6000);
+  }
+  function advance(list){
+    if(!list.length) return;
+    lastUndo = list.map(function(i){ return {i:i, st:i.st}; });
+    var word = ST[list[0].st].word;
+    list.forEach(function(i){ i.st = NEXT[i.st]; });
+    var names = {}; list.forEach(function(i){ names[i.n]=1; });
+    var nd = Object.keys(names).length;
+    toast((nd>1 ? nd+' dishes ' : list[0].n+' ')+word, true);
+    beep(word.indexOf('ready')>-1?1040:word.indexOf('served')>-1?1320:660);
+    render();
+  }
+
+  document.addEventListener('click', function(e){
+    var t;
+    if((t=e.target.closest('.tile')) && !t.disabled){ openDept(t.dataset.id); return; }
+    if(e.target.closest('#backBtn') || e.target.closest('[data-back]')){ show('depts'); return; }
+    if((t=e.target.closest('[data-f]'))){ filter=t.dataset.f; renderDetail(); return; }
+    if((t=e.target.closest('[data-act]'))){
+      var card=t.closest('.card'), d=find(openId), grp=groups(d).filter(function(x){return x.key===card.dataset.g;})[0];
+      if(!grp) return;
+      if(NEXT[grp.st]==='served'){ card.classList.add('out'); setTimeout(function(){ advance(grp.items); },280); } else advance(grp.items);
+      return;
+    }
+    if((t=e.target.closest('[data-bulk]'))){
+      var dd=find(openId), st=t.dataset.bulk, list=dd.items.filter(function(x){return x.st===st;});
+      advance(list); return;
+    }
+  });
+  $('undo').addEventListener('click', function(){
+    if(!lastUndo) return;
+    lastUndo.forEach(function(x){ x.i.st=x.st; }); lastUndo=null; $('toast').classList.remove('show'); render();
+  });
+  $('newOrder').addEventListener('click', function(){
+    var s=SAMPLES[sampleIdx++%SAMPLES.length], d=find(s[0]);
+    var item=it(s[1],s[2],s[3],s[4],s[5],'new',0); item.at=Date.now(); d.items.push(item); fresh[item.id]=true;
+    beep(880); setTimeout(function(){beep(1175);},200);
+    toast('🔔 New order in '+d.name+': '+s[2]+'× '+s[3], false);
+    render();
+    if(!openId){ var tl=document.querySelector('.tile[data-id="'+d.id+'"]'); if(tl){ tl.classList.add('flash'); setTimeout(function(){tl.classList.remove('flash');},2600); } }
+  });
+  $('sound').addEventListener('click', function(){
+    soundOn=!soundOn; this.textContent=soundOn?'🔔 Sound on':'🔕 Sound off'; this.setAttribute('aria-pressed',soundOn);
+  });
+  $('reset').addEventListener('click', function(){ endTour(); seed(); firstTap=true; show('depts'); toast('Demo reset ↺', false); });
+  $('devices').addEventListener('click', function(e){
+    var b=e.target.closest('[data-dev]'); if(!b) return;
+    [].forEach.call(this.children,function(x){x.classList.toggle('on',x===b);});
+    $('stage').className='stage '+(b.dataset.dev==='auto'?'':b.dataset.dev);
+  });
+  $('welcomeX').addEventListener('click', function(){ $('welcome').style.display='none'; });
+  setInterval(render, 30000);
+
+  /* ---------------- guided tour ---------------- */
+  var TOUR = [
+    {v:'depts', sel:'#totals', t:'1. The colours tell the story', p:'🆕 <b>Blue</b> = new order. 🔥 <b>Orange</b> = cooking. ✅ <b>Green</b> = ready to serve. These numbers count every dish in the kitchen.'},
+    {v:'depts', sel:'.tile:not(.empty)', t:'2. Each box is a kitchen section', p:'The <b>big number</b> is how many dishes are waiting. The <b>border colour</b> shows how long they have waited: green = fresh, yellow = hurry, red = late. <b>Tap the box</b> to open it.'},
+    {v:'depts', sel:'.tile.empty', t:'3. Grey dotted = nothing to cook', p:'Nothing to do here, so it cannot be opened.', optional:true},
+    {v:'detail', sel:'#filters', t:'4. Page 2: the dishes', p:'You opened <b>Tandoor</b>. Use these tabs to see all dishes, or only new, cooking or ready ones.'},
+    {v:'detail', sel:'.cards .card .chips', t:'5. Special requests as pictures', p:'🌶 spicy, 🧅 no onion, 📦 pack separately. A <b>red ⚠ chip is an allergy</b>: be extra careful!'},
+    {v:'detail', sel:'.cards .card .act', t:'6. One big button', p:'It always shows the <b>next step</b>: ▶ Start, then ✔ Ready, then 🍽 Serve. <b>Try tapping it now.</b> Tapped by mistake? Press ↩ Undo.'},
+    {v:'detail', sel:'#bulk', t:'7. Many dishes at once', p:'When several dishes are at the same step, use these buttons to move them all together.'},
+    {v:'detail', sel:'#backBtn', t:'8. Going back', p:'Tap <b>Back</b> to return to all departments. That is the whole app. 🎉'}
+  ];
+  var tIdx = -1, tHl = null;
+  function endTour(){ $('tour').classList.remove('on'); if(tHl) tHl.classList.remove('hl'); tHl=null; tIdx=-1; }
+  function tourStep(i){
+    if(tHl) tHl.classList.remove('hl');
+    var step = TOUR[i];
+    if(step.v==='depts' && openId) show('depts');
+    if(step.v==='detail' && !openId) openDept('tandoor');
+    var el = document.querySelector(step.sel);
+    if(!el && step.optional){ return tourStep(i+1); }
+    tIdx = i;
+    if(el){ tHl=el; el.classList.add('hl'); el.scrollIntoView({block:'center',behavior:'smooth'}); }
+    var last = i===TOUR.length-1;
+    $('tour').innerHTML = '<h3>'+step.t+'</h3><p>'+step.p+'</p><div class="row"><span>Step '+(i+1)+' of '+TOUR.length+'</span>'+
+      (i>0?'<button data-tn="-1">‹ Back</button>':'')+'<button data-tn="x">Close</button><button class="nx" data-tn="1">'+(last?'Done ✓':'Next ›')+'</button></div>';
+    $('tour').classList.add('on');
+  }
+  function startTour(){ $('welcome').style.display='none'; firstTap=false; openId=null; show('depts'); tourStep(0); }
+  $('tourBtn').addEventListener('click', startTour);
+  $('welcomeTour').addEventListener('click', startTour);
+  $('tour').addEventListener('click', function(e){
+    var b=e.target.closest('[data-tn]'); if(!b) return;
+    var v=b.dataset.tn;
+    if(v==='x') return endTour();
+    var n = tIdx + parseInt(v,10);
+    if(n>=TOUR.length) return endTour();
+    // going backwards past an optional step that does not exist
+    tourStep(Math.max(0,n));
+  });
+
+  seed();
+  render();
+})();
+</script>
+</body>
+</html>

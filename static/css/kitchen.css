@@ -385,3 +385,93 @@ header .prod-row, .prod-row {
 /* One-tap Ready (item row + card) */
 .item-quick-ready { background: #2e9e5b !important; color: #fff; }
 .actions .b-ready-all { background: #2e9e5b; color: #fff; }
+
+/* ── Voice input (Phase 1: push-to-talk transcription) ─────────────────────
+   Mic sits bottom-left so it never covers the notification toasts
+   (bottom-right). Body gets bottom padding so the last cards stay visible. */
+body.has-voice-mic { padding-bottom: 104px; }
+.voice-mic {
+  position: fixed; left: 20px; bottom: 20px; z-index: 900;
+  width: 76px; height: 76px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: #2e6cf0; color: #fff; border: 3px solid rgba(255,255,255,.18);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: pointer;
+  font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+.voice-mic-icon { font-size: 28px; line-height: 1; }
+.voice-mic-label { font-size: 12px; font-weight: 800; letter-spacing: .4px; }
+.voice-mic:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+.voice-mic.is-listening { background: #dc2626; animation: voice-pulse 1.2s ease-in-out infinite; }
+.voice-mic.is-processing { background: #475569; cursor: wait; }
+.voice-mic:disabled { opacity: .85; }
+@keyframes voice-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.55), 0 6px 18px rgba(0,0,0,.45); }
+  50% { box-shadow: 0 0 0 14px rgba(220,38,38,0), 0 6px 18px rgba(0,0,0,.45); }
+}
+@media (prefers-reduced-motion: reduce) { .voice-mic.is-listening { animation: none; } }
+
+.voice-panel {
+  position: fixed; left: 108px; bottom: 20px; z-index: 901;
+  width: min(420px, calc(100vw - 128px));
+  background: #111827; border: 1px solid rgba(255,255,255,.16); border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.voice-panel[hidden] { display: none; }
+.voice-panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+.voice-panel-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #8591a0; }
+.voice-timer { font-size: 14px; font-weight: 700; color: #fca5a5; font-variant-numeric: tabular-nums; }
+.voice-status { font-size: 15px; color: #cbd5e1; }
+.voice-panel.is-error .voice-status { color: #fca5a5; }
+.voice-text { font-size: 22px; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-text[hidden] { display: none; }
+.voice-debug { font-size: 11px; color: #64748b; font-family: ui-monospace, Consolas, monospace; }
+.voice-debug[hidden] { display: none; }
+.voice-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.voice-btn {
+  min-height: 44px; min-width: 96px; padding: 8px 16px; border-radius: 8px; border: none;
+  font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit;
+  background: #334155; color: #fff; touch-action: manipulation;
+}
+.voice-btn[hidden] { display: none; }
+.voice-retry { background: #2e6cf0; }
+.voice-cancel { background: #7f1d1d; }
+
+@media (max-width: 520px) {
+  .voice-mic { left: 14px; bottom: 14px; width: 68px; height: 68px; }
+  /* Size by vw, not left+right: other page elements can make the layout
+     wider than the screen on phones, and right:10px would follow that. */
+  .voice-panel { left: 10px; right: auto; width: calc(100vw - 20px); bottom: 94px; }
+  body.has-voice-mic { padding-bottom: 96px; }
+}
+
+/* ── Voice command (Phase 2: what was understood; display only) ──────────── */
+.voice-text { font-size: 18px; }
+.voice-cmd { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid rgba(255,255,255,.10); padding-top: 8px; }
+.voice-cmd[hidden] { display: none; }
+.voice-cmd-label { font-size: 13px; color: #8591a0; }
+.voice-cmd-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 18px; }
+.voice-cmd-rows dt { color: #94a3b8; }
+.voice-cmd-rows dd { margin: 0; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-cmd-msg { font-size: 17px; font-weight: 700; color: #fde68a; }
+.voice-cmd-hint { font-size: 14px; color: #cbd5e1; }
+.voice-cmd-status { font-size: 14px; font-weight: 800; }
+.voice-cmd-status.is-valid { color: #4ade80; }
+.voice-cmd-status.is-ambiguous { color: #fbbf24; }
+.voice-cmd-status.is-invalid, .voice-cmd-status.is-unsupported { color: #f87171; }
+
+/* ── Voice KOT confirmation (Phase 3) ────────────────────────────────────── */
+.voice-confirm-dish { font-size: 24px; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-transition { font-size: 20px; font-weight: 800; color: #93c5fd; letter-spacing: .3px; }
+.voice-cmd-msg.is-warn { color: #fbbf24; }
+.voice-confirm, .voice-reject { min-height: 56px; min-width: 132px; font-size: 18px; font-weight: 800; letter-spacing: .5px; }
+.voice-confirm { background: #16a34a; }
+.voice-confirm:disabled { background: #475569; cursor: wait; }
+.voice-reject { background: #7f1d1d; }
+.voice-check { background: #b45309; min-height: 52px; }
+.voice-outcome { font-size: 20px; font-weight: 800; }
+.voice-outcome.is-done { color: #4ade80; }
+.voice-outcome.is-error { color: #fca5a5; }
+.voice-outcome.is-uncertain { color: #fbbf24; font-size: 17px; }
+.voice-panel.is-done { border-color: rgba(74,222,128,.55); }

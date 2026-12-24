@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen – Picture KOT (simple prototype)</title>
+<style>
+  :root{
+    --wait:#2563eb; --wait-bg:#dbeafe; --cook:#ea580c; --cook-bg:#ffedd5; --ready:#16a34a; --ready-bg:#dcfce7;
+    --late:#dc2626; --late-bg:#fee2e2; --hurry:#ca8a04; --hurry-bg:#fef9c3; --ink:#111827; --grey:#6b7280;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#d1d5db;color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;color:inherit}
+  button:focus-visible{outline:5px solid #facc15;outline-offset:2px}
+
+  /* demo bar: not part of the product */
+  .demo{background:#fff;padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:15px}
+  .demo .grp{display:flex;background:#f3f4f6;border-radius:10px;padding:3px}
+  .demo .grp button{background:transparent;padding:7px 12px;border-radius:8px;font-weight:700}
+  .demo .grp button.on{background:#111827;color:#fff}
+  .demo .t{background:#e5e7eb;padding:8px 14px;border-radius:10px;font-weight:800}
+  .demo .sp{flex:1}
+
+  .stage{padding:14px}
+  .app{container-type:inline-size;container-name:kot;background:#f3f4f6;margin:0 auto;max-width:1440px;border-radius:12px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,.2);min-height:600px;position:relative}
+  .stage.tablet .app{max-width:834px;height:min(1112px,calc(100vh - 110px));overflow:auto;border:10px solid #111827;border-radius:30px}
+  .stage.mobile .app{max-width:390px;height:min(844px,calc(100vh - 110px));overflow:auto;border:10px solid #111827;border-radius:36px}
+
+  /* header */
+  .top{background:#111827;color:#fff;display:flex;align-items:center;gap:14px;padding:10px 16px;position:sticky;top:0;z-index:5;min-height:76px}
+  .home{background:#374151;border-radius:16px;width:64px;height:56px;font-size:30px;color:#fff;flex:none}
+  .title{font-size:30px;font-weight:800;flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+  .title .e{font-size:42px}
+  .title small{font-size:20px;font-weight:600;color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flow{display:flex;align-items:center;gap:4px;font-size:30px}
+  .flow i{font-style:normal;color:#6b7280;font-size:20px}
+  .flow span{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .flow .a{background:var(--wait)} .flow .b{background:var(--cook)} .flow .c{background:var(--ready)} .flow .d{background:#4b5563}
+
+  .view{display:none;padding:16px}
+  .view.on{display:block}
+
+  /* PAGE 1: one picture box per kitchen section */
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .tile{background:#fff;border:6px solid var(--ready);border-radius:24px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative;transition:transform .1s}
+  .tile:active{transform:scale(.97)}
+  .tile.hurry{border-color:var(--hurry)} .tile.late{border-color:var(--late);animation:pulse 1.2s infinite}
+  .tile .e{font-size:76px;line-height:1.1}
+  .tile .n{font-size:72px;font-weight:900;line-height:1}
+  .tile .nm{font-size:18px;color:var(--grey);font-weight:700}
+  .tile .bell{position:absolute;top:10px;right:10px;background:var(--ready);color:#fff;border-radius:999px;padding:4px 12px;font-size:24px;font-weight:900}
+  .tile.zero{background:#e5e7eb;border:6px dashed #9ca3af;cursor:default}
+  .tile.zero .e{filter:grayscale(1);opacity:.5}
+  .tile.zero .n{font-size:56px}
+  @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(220,38,38,.3)}}
+  .tile.flash{animation:flash 1s ease 3}
+  @keyframes flash{50%{box-shadow:0 0 0 10px rgba(37,99,235,.45)}}
+
+  /* embedded in kot-demo.html: no demo bar, no device frame */
+  body.embed{background:#f3f4f6}
+  body.embed .demo{display:none}
+  body.embed .stage{padding:0}
+  body.embed .app{max-width:none;border-radius:0;box-shadow:none;min-height:100vh}
+
+  /* PAGE 2: three picture columns: wait -> cooking -> ready */
+  .board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
+  .col{border-radius:22px;padding:10px;min-height:300px}
+  .col.new{background:var(--wait-bg)} .col.cook{background:var(--cook-bg)} .col.ready{background:var(--ready-bg)}
+  .colhead{display:flex;align-items:center;justify-content:center;gap:12px;font-size:44px;font-weight:900;padding:6px 0 12px}
+  .colhead b{min-width:64px;height:64px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:36px}
+  .new .colhead b{background:var(--wait)} .cook .colhead b{background:var(--cook)} .ready .colhead b{background:var(--ready)}
+  .tabs{display:none}
+
+  .card{width:100%;text-align:left;background:#fff;border-radius:20px;margin-bottom:12px;overflow:hidden;display:block;box-shadow:0 3px 0 rgba(0,0,0,.12);border:5px solid transparent;transition:opacity .3s, transform .3s;position:relative}
+  .card.hurry{border-color:var(--hurry)} .card.late{border-color:var(--late);animation:pulse 1.2s infinite}
+  .card.pop{animation:pop .5s ease} @keyframes pop{from{transform:scale(.85);opacity:0}}
+  .card.out{opacity:0;transform:translateX(60px)}
+  .card .row1{display:flex;align-items:center;gap:12px;padding:12px 14px 4px}
+  .card .e{font-size:72px;line-height:1}
+  .card .q{font-size:76px;font-weight:900;line-height:1}
+  .card .q small{font-size:40px;color:var(--grey);margin-left:2px}
+  .card .tm{margin-left:auto;align-self:flex-start;border-radius:14px;padding:6px 10px;font-weight:900;font-size:22px;background:var(--ready-bg);color:var(--ready);white-space:nowrap}
+  .card.hurry .tm{background:var(--hurry-bg);color:var(--hurry)} .card.late .tm{background:var(--late-bg);color:var(--late)}
+  .card .nm{padding:0 14px;font-size:20px;font-weight:700;color:#374151}
+  .notes{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 0}
+  .note{display:flex;align-items:center;gap:6px;background:#f3f4f6;border-radius:14px;padding:4px 12px 4px 8px}
+  .note .ic{font-size:34px;line-height:1}
+  .note .c{font-size:28px;font-weight:900}
+  .note .tx{font-size:13px;color:var(--grey);max-width:90px;line-height:1.1}
+  .note.danger{background:var(--late);color:#fff;animation:pulse 1s infinite}
+  .note.danger .tx{color:#fee2e2}
+  .go{margin-top:12px;height:72px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:42px;color:#fff}
+  .go i{font-style:normal;font-size:34px}
+  .new .go{background:var(--cook)} .cook .go{background:var(--ready)}
+  /* Ready: not a button. Shows "waiting for the waiter to pick it up". */
+  .go.wait{background:#e5e7eb;color:#6b7280;font-size:34px}
+  div.card{cursor:default}
+  .slot{margin-bottom:12px}
+  .slot .card{margin-bottom:0}
+  /* Same dish already in a pan: pending card shows how many are cooking. */
+  .also{display:inline-flex;align-items:center;gap:4px;background:var(--cook-bg);color:var(--cook);border-radius:12px;padding:2px 10px;font-size:24px;font-weight:900;margin:6px 14px 0}
+  /* More of this dish arrived after cooking started: one tap adds it to the pan. */
+  .add{width:100%;margin-top:-10px;padding:18px 10px 10px;border-radius:0 0 20px 20px;background:#facc15;color:#111827;font-size:38px;font-weight:900;
+       display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 3px 0 rgba(0,0,0,.15);animation:nudge 1.4s infinite}
+  .add small{font-size:30px}
+  @keyframes nudge{50%{background:#fde047;transform:translateY(2px)}}
+  .add.pop{animation:pop .5s ease, nudge 1.4s .5s infinite}
+  .nothing{text-align:center;font-size:56px;padding:40px 0;opacity:.35}
+
+  .undo{position:fixed;left:50%;bottom:24px;transform:translate(-50%,180px);background:#111827;color:#fff;border-radius:20px;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 20px;z-index:30;transition:transform .25s;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .undo.show{transform:translate(-50%,0)}
+  .undo .m{font-size:34px}
+  .undo button{background:#facc15;color:#111827;border-radius:14px;width:84px;height:64px;font-size:38px;font-weight:900}
+
+  /* tablet */
+  @container kot (max-width: 999px){
+    .tiles{grid-template-columns:1fr 1fr}
+    .title small{display:none}
+    .flow span{width:40px;height:40px;font-size:22px}
+    .colhead{font-size:34px} .colhead b{min-width:50px;height:50px;font-size:28px}
+    .card .row1{flex-wrap:wrap;gap:6px}
+    .card .e{font-size:54px} .card .q{font-size:58px}
+    .card .tm{font-size:18px}
+    .add{font-size:30px}
+    .go{height:64px;font-size:34px}
+  }
+  /* phone: one column at a time, picked with picture tabs */
+  @container kot (max-width: 560px){
+    .top{min-height:64px;gap:8px;padding:8px 10px}
+    .home{width:52px;height:48px;font-size:24px}
+    .title{font-size:22px} .title .e{font-size:34px}
+    .flow{display:none}
+    .view{padding:10px}
+    .tiles{gap:10px}
+    .tile .e{font-size:56px} .tile .n{font-size:56px}
+    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;position:sticky;top:64px;z-index:4}
+    .tab{border-radius:18px;height:70px;font-size:34px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:6px;border:5px solid transparent}
+    .tab.new{background:var(--wait-bg);color:var(--wait)} .tab.cook{background:var(--cook-bg);color:var(--cook)} .tab.ready{background:var(--ready-bg);color:var(--ready)}
+    .tab.on{border-color:#111827}
+    .board{display:block}
+    .col{display:none} .col.on{display:block}
+    .colhead{display:none}
+    .card .e{font-size:64px} .card .q{font-size:68px}
+  }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>🍽 Picture KOT</b>
+  <div class="grp" id="devices">
+    <button data-dev="auto" class="on">🖥 Full</button>
+    <button data-dev="tablet">📱 Tablet</button>
+    <button data-dev="mobile">📲 Phone</button>
+  </div>
+  <span class="sp"></span>
+  <button class="t" id="sameSoon">⏱ Same dish again in 5 s</button>
+  <button class="t" id="newOrder">➕ Pretend a new order</button>
+  <button class="t" id="reset">↺ Reset</button>
+</div>
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+    <header class="top">
+      <button class="home" id="home" aria-label="All sections" style="display:none">🏠</button>
+      <div class="title" id="title"><span class="e">👨‍🍳</span></div>
+      <div class="flow" aria-label="Steps: waiting, cooking, ready, served">
+        <span class="a">⏳</span><i>▶</i><span class="b">🔥</span><i>▶</i><span class="c">🔔</span><i>▶</i><span class="d">🍽</span>
+      </div>
+    </header>
+
+    <section class="view on" id="v1"><div class="tiles" id="tiles"></div></section>
+    <section class="view" id="v2"><div class="tabs" id="tabs"></div><div class="board" id="board"></div></section>
+  </div>
+</div>
+
+<div class="undo" id="undo" role="status"><span class="m" id="undoMsg"></span><button id="undoBtn" aria-label="Undo">↩</button></div>
+
+<script src="js/demo-kot-store.js"></script>
+<script>
+(function(){
+  'use strict';
+  var NEXT = {new:'cook', cook:'ready', ready:'served'};
+  var COL  = [['new','⏳'],['cook','🔥'],['ready','🔔']];
+  var GO   = {new:'🔥', cook:'🔔', ready:'🍽'};          // picture of the next step
+  var S = window.DemoStore;   // shared with the waiter page (js/demo-kot-store.js)
+  if(/[?&]embed=1/.test(location.search)) document.body.classList.add('embed');
+
+  var depts = [], openId = null, tab = 'new', fresh = {}, flashDept = {}, known = null, undoList = null;
+
+  // Orders come from the waiter. Each store line becomes a kitchen item; the
+  // table number is kept out of the kitchen view on purpose.
+  function build(state){
+    var arrived = [];
+    if(known) state.lines.forEach(function(l){ if(!known[l.id]) arrived.push(l); });
+    known = {};
+    state.lines.forEach(function(l){ known[l.id] = 1; });
+    arrived.forEach(function(l){ fresh[l.id] = 1; flashDept[S.deptOf(l.d)] = 1; });
+    depts = S.DEPTS.map(function(d){
+      return {id:d.id, name:d.name, e:d.e, items: state.lines.filter(function(l){
+        return l.st!=='served' && S.deptOf(l.d)===d.id;
+      }).map(function(l){
+        var m = S.dish(l.d);
+        return {id:l.id, d:l.d, e:m.e, q:l.q, n:m.n, notes:l.notes, st:l.st, at:l.at, batch:l.batch};
+      })};
+    });
+    return arrived;
+  }
+  // Demo-only orders for tables 6 and 12 (the waiter page normally sends orders).
+  var SAMPLES = [[1,3,['Spicy']],[9,1,[]],[16,1,['Spicy']],[19,2,[]],[13,1,['Extra spicy']]];
+  var sIdx = 0;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function mins(at){ return Math.max(0, Math.floor((Date.now()-at)/60000)); }
+  function age(at){ var m = mins(at); return m>=12 ? 'late' : m>=7 ? 'hurry' : ''; }
+  function find(id){ return depts.filter(function(d){return d.id===id;})[0]; }
+
+  // The chef cooks per dish, not per table.
+  //  ⏳ pending: every waiting line of a dish is one card. New orders join it live.
+  //  🔥 cooking: one card per pan (batch), so a later pan is not marked ready
+  //     together with an earlier one.
+  //  🔔 ready: one card per dish.
+  function groups(d){
+    var map = {}, out = [];
+    d.items.forEach(function(i){
+      if(i.st==='served') return;
+      var k = i.n+'|'+i.st+(i.st==='cook' ? '|'+i.batch : ''), g = map[k];
+      if(!g){ g = map[k] = {key:k,n:i.n,e:i.e,st:i.st,batch:i.batch,q:0,at:i.at,items:[],notes:{},order:[]}; out.push(g); }
+      g.q += i.q; g.at = Math.min(g.at,i.at); g.items.push(i);
+      i.notes.forEach(function(n){
+        var nk = n.toLowerCase();
+        if(!g.notes[nk]){ g.notes[nk] = {text:n,q:0}; g.order.push(nk); }
+        g.notes[nk].q += i.q;
+      });
+    });
+    return out.sort(function(a,b){ return a.at-b.at; });
+  }
+  function noteHtml(n){
+    var ic = S.noteIcon(n.text), danger = S.isAllergy(n.text);
+    return '<span class="note'+(danger?' danger':'')+'"><span class="ic">'+ic+'</span><span class="c">'+n.q+'</span><span class="tx">'+esc(n.text)+'</span></span>';
+  }
+
+  function beep(f){
+    try{ var C=window.AudioContext||window.webkitAudioContext, c=new C(), o=c.createOscillator(), gn=c.createGain();
+      o.frequency.value=f; gn.gain.value=.08; o.connect(gn); gn.connect(c.destination); o.start(); o.stop(c.currentTime+.15); setTimeout(function(){c.close();},400);}catch(e){}
+  }
+
+  /* page 1 */
+  function renderTiles(){
+    $('home').style.display='none';
+    $('title').innerHTML = '<span class="e">👨‍🍳</span>';
+    $('tiles').innerHTML = depts.map(function(d){
+      var g = groups(d), todo = g.filter(function(x){return x.st!=='ready';}), ready = g.length - todo.length;
+      var qty = todo.reduce(function(s,x){return s+x.q;},0);
+      if(!g.length) return '<button class="tile zero" disabled aria-label="'+esc(d.name)+': nothing"><span class="e">'+d.e+'</span><span class="n">😴</span><span class="nm">'+esc(d.name)+'</span></button>';
+      var oldest = todo.length ? Math.min.apply(null, todo.map(function(x){return x.at;})) : Date.now();
+      return '<button class="tile '+age(oldest)+(flashDept[d.id]?' flash':'')+'" data-d="'+d.id+'" aria-label="'+esc(d.name)+', '+qty+' to cook">'+
+        (ready ? '<span class="bell">🔔 '+ready+'</span>' : '')+
+        '<span class="e">'+d.e+'</span><span class="n">'+(qty || '✅')+'</span><span class="nm">'+esc(d.name)+'</span></button>';
+    }).join('');
+    flashDept = {};
+  }
+
+  /* page 2 */
+  function renderBoard(){
+    var d = find(openId), g = groups(d);
+    $('home').style.display='';
+    $('title').innerHTML = '<span class="e">'+d.e+'</span><small>'+esc(d.name)+'</small>';
+    $('tabs').innerHTML = COL.map(function(c){
+      var n = g.filter(function(x){return x.st===c[0];}).length;
+      // Phone: flag the 🔥 tab when a waiting dish can be added to a pan.
+      var canAdd = c[0]==='cook' && g.some(function(x){ return x.st==='cook' && pendingOf(g, x.n); });
+      return '<button class="tab '+c[0]+(tab===c[0]?' on':'')+'" data-tab="'+c[0]+'">'+c[1]+' '+n+(canAdd?' <span style="color:#111827;background:#facc15;border-radius:10px;padding:0 6px">➕</span>':'')+'</button>';
+    }).join('');
+    $('board').innerHTML = COL.map(function(c){
+      var list = g.filter(function(x){return x.st===c[0];});
+      var cards = list.map(function(x){
+        var isFresh = x.items.some(function(i){return fresh[i.id];});
+        var pend = pendingOf(g, x.n), pans = pansOf(g, x.n);
+        var cooking = pans.reduce(function(s,p){return s+p.q;},0);
+        // Pending card: how many of this dish are already in a pan.
+        var also = (x.st==='new' && cooking) ? '<span class="also" title="Already cooking">🔥 '+cooking+'</span>' : '';
+        // Yellow bar under the newest pan when more of the same dish is waiting.
+        var add = '';
+        if(pend && x.st==='cook' && pans[pans.length-1].key===x.key){
+          var pf = pend.items.some(function(i){return fresh[i.id];});
+          add = '<button class="add'+(pf?' pop':'')+'" data-add="'+esc(x.key)+'" aria-label="Add '+pend.q+' more to this pan">⏳ '+pend.q+' <small>▶</small> ➕🔥</button>';
+        }
+        // Ready food waits for the waiter: the kitchen can't mark it served.
+        var tag = x.st==='ready' ? 'div' : 'button';
+        return '<div class="slot"><'+tag+' class="card '+(x.st==='ready'?'':age(x.at))+(isFresh?' pop':'')+'" data-g="'+esc(x.key)+'" aria-label="'+x.q+' '+esc(x.n)+(x.st==='ready'?', waiting for waiter':'')+'">'+
+          '<div class="row1"><span class="e">'+x.e+'</span><span class="q">'+x.q+'<small>×</small></span><span class="tm">⏱ '+mins(x.at)+'</span></div>'+
+          '<div class="nm">'+esc(x.n)+'</div>'+also+
+          (x.order.length ? '<div class="notes">'+x.order.map(function(k){return noteHtml(x.notes[k]);}).join('')+'</div>' : '')+
+          (x.st==='ready' ? '<div class="go wait">⏳<i>🧑‍🍳</i></div>' : '<div class="go">▶<i>'+GO[x.st]+'</i></div>')+
+          '</'+tag+'>'+add+'</div>';
+      }).join('') || '<div class="nothing">'+c[1]+'</div>';
+      return '<div class="col '+c[0]+(tab===c[0]?' on':'')+'"><div class="colhead">'+c[1]+'<b>'+list.length+'</b></div>'+cards+'</div>';
+    }).join('');
+    fresh = {};
+  }
+
+  function render(){ if(openId) renderBoard(); else renderTiles(); }
+  function show(v){ $('v1').classList.toggle('on',v===1); $('v2').classList.toggle('on',v===2); if(v===1) openId=null; render(); $('app').scrollTop=0; window.scrollTo(0,0); }
+
+  function pendingOf(g, n){ return g.filter(function(x){return x.st==='new' && x.n===n;})[0]; }
+  function pansOf(g, n){ return g.filter(function(x){return x.st==='cook' && x.n===n;}).sort(function(a,b){return a.batch-b.batch;}); }
+
+  // Change store lines by id; the store change re-renders this page and the waiter page.
+  function patch(ids, fn){
+    S.update(function(s){
+      var extra = fn.prepare ? fn.prepare(s) : null;
+      s.lines.forEach(function(l){ if(ids.indexOf(l.id)>-1) fn(l, extra); });
+    });
+  }
+  function idsOf(items){ return items.map(function(i){ return i.id; }); }
+
+  var undoT;
+  function remember(items){ undoList = items.map(function(i){ return {id:i.id,st:i.st,batch:i.batch}; }); }
+  function showUndo(msg){
+    $('undoMsg').textContent = msg;
+    $('undo').classList.add('show'); clearTimeout(undoT);
+    undoT = setTimeout(function(){ $('undo').classList.remove('show'); undoList=null; }, 6000);
+  }
+  function move(g){
+    remember(g.items);
+    var to = NEXT[g.st];
+    var set = function(l, pan){ l.st = to; l.batch = pan; };
+    set.prepare = function(s){ return to==='cook' ? ++s.batchSeq : null; };   // starting = a new pan
+    beep(to==='cook'?660:to==='ready'?1040:1320);
+    showUndo(g.e+' '+g.q+' ▶ '+GO[g.st]);
+    patch(idsOf(g.items), set);
+  }
+  // Put the waiting quantity of a dish into an existing pan (one cooking card).
+  function addToPan(panKey){
+    var g = groups(find(openId)), pan = g.filter(function(x){return x.key===panKey;})[0];
+    var pend = pan && pendingOf(g, pan.n);
+    if(!pend) return;
+    remember(pend.items);
+    beep(660);
+    showUndo(pan.e+' ➕'+pend.q+' = '+(pan.q+pend.q)+' 🔥');
+    patch(idsOf(pend.items), function(l){ l.st='cook'; l.batch=pan.batch; });
+  }
+
+  document.addEventListener('click', function(e){
+    var t;
+    if((t=e.target.closest('.tile')) && !t.disabled){ openId=t.dataset.d; tab='new'; show(2); return; }
+    if(e.target.closest('#home')){ show(1); return; }
+    if((t=e.target.closest('[data-tab]'))){ tab=t.dataset.tab; renderBoard(); return; }
+    if((t=e.target.closest('[data-add]'))){ addToPan(t.dataset.add); return; }
+    if((t=e.target.closest('button.card'))){
+      var g = groups(find(openId)).filter(function(x){return x.key===t.dataset.g;})[0]; if(!g) return;
+      t.classList.add('out'); setTimeout(function(){ move(g); }, 250); return;
+    }
+  });
+  $('undoBtn').addEventListener('click', function(){
+    if(!undoList) return;
+    var list = undoList; undoList=null; $('undo').classList.remove('show');
+    patch(list.map(function(u){return u.id;}), function(l){
+      var u = list.filter(function(x){return x.id===l.id;})[0]; l.st=u.st; l.batch=u.batch;
+    });
+  });
+  function arrive(dishId, q, notes){
+    S.update(function(s){
+      s.lines.push({id:++s.seq, t:['T6','T12'][Math.floor(Math.random()*2)], d:dishId, q:q, notes:notes, st:'new', batch:null, at:Date.now()});
+    });
+  }
+  $('newOrder').addEventListener('click', function(){
+    var s = SAMPLES[sIdx++ % SAMPLES.length];
+    arrive(s[0], s[1], s[2]);
+  });
+  // Demo of the real-time case: a dish already in a pan is ordered again 5 s later.
+  $('sameSoon').addEventListener('click', function(){
+    var btn = this, d = find(openId || 'tandoor'), g = groups(d);
+    var pick = g.filter(function(x){return x.st==='cook';})[0] || g.filter(function(x){return x.st==='new';})[0];
+    if(!pick){ btn.textContent = '⏱ Nothing cooking here'; setTimeout(function(){ btn.textContent='⏱ Same dish again in 5 s'; },1500); return; }
+    var left = 5; btn.disabled = true; btn.textContent = '⏱ '+pick.e+' in '+left+' s';
+    var iv = setInterval(function(){
+      left--;
+      if(left>0){ btn.textContent = '⏱ '+pick.e+' in '+left+' s'; return; }
+      clearInterval(iv); btn.disabled = false; btn.textContent = '⏱ Same dish again in 5 s';
+      arrive(pick.items[0].d, 2, []);
+    }, 1000);
+  });
+  $('reset').addEventListener('click', function(){ S.reset(); show(1); });
+  $('devices').addEventListener('click', function(e){
+    var b=e.target.closest('[data-dev]'); if(!b) return;
+    [].forEach.call(this.children,function(x){x.classList.toggle('on',x===b);});
+    $('stage').className='stage '+(b.dataset.dev==='auto'?'':b.dataset.dev);
+  });
+  setInterval(render, 30000);
+
+  // Live updates from the waiter (or another kitchen screen).
+  S.subscribe(function(state){
+    var arrived = build(state);
+    if(arrived.some(function(l){ return l.st==='new'; })){ beep(880); setTimeout(function(){beep(1175);},200); }
+    render();
+  });
+  build(S.read()); render();
+})();
+</script>
+</body>
+</html>

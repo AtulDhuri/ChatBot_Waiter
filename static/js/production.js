@@ -286,6 +286,8 @@
       window.RealtimeManager.on(ev, function () { load(); });
     });
   }
+  // A voice command just committed on this device: refresh at once.
+  document.addEventListener('dineos:kot-changed', function () { load(); });
   // Ready counts are not on the realtime relay, so other devices pick them up here.
   setInterval(function () { load(); }, 10000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });

@@ -441,6 +441,10 @@
 
   setInterval(tickElapsedBadges, TIMER_MS);
 
+  // A voice command just committed on this device: refresh now instead of
+  // waiting for the realtime ping (other devices still get the ping).
+  document.addEventListener('dineos:kot-changed', function () { poll(); });
+
   // Server-relayed realtime pings (see realtime.js).
   function setupRealtime(identity) {
     if (!window.RealtimeManager || !identity) return Promise.resolve(false);

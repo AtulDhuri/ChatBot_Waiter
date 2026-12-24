@@ -37,6 +37,7 @@ from app.routes import (
     session_routes,
     staff_routes,
     subscription_routes,
+    voice_routes,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -240,6 +241,7 @@ app.include_router(report_routes.router)
 app.include_router(manager_routes.router)
 app.include_router(staff_routes.router)
 app.include_router(subscription_routes.router)
+app.include_router(voice_routes.router)
 
 @app.get("/login", include_in_schema=False)
 async def login_page_alias():

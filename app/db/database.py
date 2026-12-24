@@ -509,6 +509,23 @@ _SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS order_items_order_idx ON order_items(order_id);",
     "CREATE INDEX IF NOT EXISTS order_items_status_idx ON order_items(status);",
     "CREATE INDEX IF NOT EXISTS order_items_restaurant_idx ON order_items(restaurant_id);",
+    # 004_voice_kot_execution: allow a KOT line to be split by quantity
+    # (voice "2 ready" on a line of 3), and remember confirmed voice commands
+    # for idempotency. Reverse with migrations/004_voice_kot_execution.down.sql.
+    "ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_order_id_menu_item_id_name_key;",
+    """
+    CREATE TABLE IF NOT EXISTS voice_command_executions (
+        execution_id  TEXT PRIMARY KEY,
+        restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        user_id       INTEGER,
+        request_hash  TEXT NOT NULL,
+        status        TEXT NOT NULL,
+        result        JSONB,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS voice_command_executions_rid_idx ON voice_command_executions (restaurant_id, created_at);",
     """
     CREATE TABLE IF NOT EXISTS item_status_history (
         id            SERIAL PRIMARY KEY,

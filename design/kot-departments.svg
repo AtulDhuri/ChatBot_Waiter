@@ -1,0 +1,244 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2960" height="760" viewBox="0 0 2960 760" font-family="Inter, 'Segoe UI', Arial, sans-serif">
+  <rect width="2960" height="760" fill="#E5E7EB"/>
+  <text x="0" y="28" font-size="22" font-weight="700" fill="#374151">Page 1 – All departments</text>
+  <text x="1520" y="28" font-size="22" font-weight="700" fill="#374151">Page 2 – Department details (Tandoor)</text>
+  <text x="1480" y="410" font-size="40" fill="#6B7280" text-anchor="middle">➜</text>
+  <text x="1480" y="440" font-size="13" fill="#6B7280" text-anchor="middle">tap tile</text>
+
+  <!-- ============ PAGE 1: ALL DEPARTMENTS ============ -->
+  <g id="Page 1 – All departments" transform="translate(0,40)">
+    <rect width="1440" height="720" fill="#F3F4F6"/>
+    <rect width="1440" height="72" fill="#111827"/>
+    <text x="24" y="46" font-size="26" font-weight="700" fill="#FFFFFF">👨‍🍳 Kitchen – Departments</text>
+    <rect x="1000" y="18" width="128" height="36" rx="18" fill="#2563EB"/><text x="1064" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">1 ▶ Start</text>
+    <rect x="1144" y="18" width="128" height="36" rx="18" fill="#EA580C"/><text x="1208" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">2 ✔ Ready</text>
+    <rect x="1288" y="18" width="128" height="36" rx="18" fill="#16A34A"/><text x="1352" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">3 🍽 Serve</text>
+
+    <g id="Totals">
+      <rect x="24" y="88" width="200" height="52" rx="26" fill="#DBEAFE"/><text x="124" y="122" font-size="20" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 9 New</text>
+      <rect x="240" y="88" width="220" height="52" rx="26" fill="#FFEDD5"/><text x="350" y="122" font-size="20" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 10 Cooking</text>
+      <rect x="476" y="88" width="200" height="52" rx="26" fill="#DCFCE7"/><text x="576" y="122" font-size="20" font-weight="800" fill="#16A34A" text-anchor="middle">✅ 6 Ready</text>
+      <text x="1416" y="122" font-size="18" fill="#6B7280" text-anchor="end">👆 Tap a department to open it</text>
+    </g>
+
+    <!-- Tile 1: Tandoor (late = red border) -->
+    <g id="Dept – Tandoor">
+      <rect x="24" y="164" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#DC2626" stroke-width="4"/>
+      <text x="44" y="234" font-size="52">🔥</text>
+      <text x="112" y="212" font-size="22" font-weight="800" fill="#1F2937">Tandoor</text>
+      <text x="112" y="238" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="334" y="240" font-size="52" font-weight="800" fill="#111827" text-anchor="end">6</text>
+      <rect x="44" y="268" width="90" height="36" rx="18" fill="#DBEAFE"/><text x="89" y="292" font-size="17" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 2</text>
+      <rect x="142" y="268" width="90" height="36" rx="18" fill="#FFEDD5"/><text x="187" y="292" font-size="17" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 3</text>
+      <rect x="240" y="268" width="90" height="36" rx="18" fill="#DCFCE7"/><text x="285" y="292" font-size="17" font-weight="800" fill="#16A34A" text-anchor="middle">✅ 1</text>
+      <rect x="44" y="326" width="170" height="44" rx="12" fill="#FEE2E2"/><text x="129" y="354" font-size="16" font-weight="800" fill="#DC2626" text-anchor="middle">⏱ 12 min oldest</text>
+      <rect x="250" y="326" width="84" height="44" rx="12" fill="#111827"/><text x="292" y="354" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 2: Curry -->
+    <g id="Dept – Curry">
+      <rect x="378" y="164" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#16A34A" stroke-width="4"/>
+      <text x="398" y="234" font-size="52">🍲</text>
+      <text x="466" y="212" font-size="22" font-weight="800" fill="#1F2937">Curry</text>
+      <text x="466" y="238" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="688" y="240" font-size="52" font-weight="800" fill="#111827" text-anchor="end">5</text>
+      <rect x="398" y="268" width="90" height="36" rx="18" fill="#DBEAFE"/><text x="443" y="292" font-size="17" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 3</text>
+      <rect x="496" y="268" width="90" height="36" rx="18" fill="#FFEDD5"/><text x="541" y="292" font-size="17" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 2</text>
+      <rect x="594" y="268" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="639" y="292" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">✅ 0</text>
+      <rect x="398" y="326" width="170" height="44" rx="12" fill="#DCFCE7"/><text x="483" y="354" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 4 min oldest</text>
+      <rect x="604" y="326" width="84" height="44" rx="12" fill="#111827"/><text x="646" y="354" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 3: Chinese -->
+    <g id="Dept – Chinese">
+      <rect x="732" y="164" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#F59E0B" stroke-width="4"/>
+      <text x="752" y="234" font-size="52">🥡</text>
+      <text x="820" y="212" font-size="22" font-weight="800" fill="#1F2937">Chinese</text>
+      <text x="820" y="238" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="1042" y="240" font-size="52" font-weight="800" fill="#111827" text-anchor="end">4</text>
+      <rect x="752" y="268" width="90" height="36" rx="18" fill="#DBEAFE"/><text x="797" y="292" font-size="17" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 1</text>
+      <rect x="850" y="268" width="90" height="36" rx="18" fill="#FFEDD5"/><text x="895" y="292" font-size="17" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 2</text>
+      <rect x="948" y="268" width="90" height="36" rx="18" fill="#DCFCE7"/><text x="993" y="292" font-size="17" font-weight="800" fill="#16A34A" text-anchor="middle">✅ 1</text>
+      <rect x="752" y="326" width="170" height="44" rx="12" fill="#FEF9C3"/><text x="837" y="354" font-size="16" font-weight="800" fill="#A16207" text-anchor="middle">⏱ 8 min oldest</text>
+      <rect x="958" y="326" width="84" height="44" rx="12" fill="#111827"/><text x="1000" y="354" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 4: Beverages (everything ready) -->
+    <g id="Dept – Beverages">
+      <rect x="1086" y="164" width="330" height="230" rx="20" fill="#F0FDF4" stroke="#16A34A" stroke-width="4"/>
+      <text x="1106" y="234" font-size="52">🥤</text>
+      <text x="1174" y="212" font-size="22" font-weight="800" fill="#1F2937">Beverages</text>
+      <text x="1174" y="238" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="1396" y="240" font-size="52" font-weight="800" fill="#111827" text-anchor="end">3</text>
+      <rect x="1106" y="268" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="1151" y="292" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">🆕 0</text>
+      <rect x="1204" y="268" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="1249" y="292" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">🔥 0</text>
+      <rect x="1302" y="268" width="90" height="36" rx="18" fill="#DCFCE7"/><text x="1347" y="292" font-size="17" font-weight="800" fill="#16A34A" text-anchor="middle">✅ 3</text>
+      <rect x="1106" y="326" width="170" height="44" rx="12" fill="#DCFCE7"/><text x="1191" y="354" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 2 min oldest</text>
+      <rect x="1312" y="326" width="84" height="44" rx="12" fill="#111827"/><text x="1354" y="354" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 5: Rice & Biryani -->
+    <g id="Dept – Rice &amp; Biryani">
+      <rect x="24" y="418" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#F59E0B" stroke-width="4"/>
+      <text x="44" y="488" font-size="52">🍛</text>
+      <text x="112" y="466" font-size="22" font-weight="800" fill="#1F2937">Rice &amp; Biryani</text>
+      <text x="112" y="492" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="334" y="494" font-size="52" font-weight="800" fill="#111827" text-anchor="end">3</text>
+      <rect x="44" y="522" width="90" height="36" rx="18" fill="#DBEAFE"/><text x="89" y="546" font-size="17" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 1</text>
+      <rect x="142" y="522" width="90" height="36" rx="18" fill="#FFEDD5"/><text x="187" y="546" font-size="17" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 2</text>
+      <rect x="240" y="522" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="285" y="546" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">✅ 0</text>
+      <rect x="44" y="580" width="170" height="44" rx="12" fill="#FEF9C3"/><text x="129" y="608" font-size="16" font-weight="800" fill="#A16207" text-anchor="middle">⏱ 9 min oldest</text>
+      <rect x="250" y="580" width="84" height="44" rx="12" fill="#111827"/><text x="292" y="608" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 6: Fry Station -->
+    <g id="Dept – Fry Station">
+      <rect x="378" y="418" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#16A34A" stroke-width="4"/>
+      <text x="398" y="488" font-size="52">🍟</text>
+      <text x="466" y="466" font-size="22" font-weight="800" fill="#1F2937">Fry Station</text>
+      <text x="466" y="492" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="688" y="494" font-size="52" font-weight="800" fill="#111827" text-anchor="end">2</text>
+      <rect x="398" y="522" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="443" y="546" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">🆕 0</text>
+      <rect x="496" y="522" width="90" height="36" rx="18" fill="#FFEDD5"/><text x="541" y="546" font-size="17" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 1</text>
+      <rect x="594" y="522" width="90" height="36" rx="18" fill="#DCFCE7"/><text x="639" y="546" font-size="17" font-weight="800" fill="#16A34A" text-anchor="middle">✅ 1</text>
+      <rect x="398" y="580" width="170" height="44" rx="12" fill="#DCFCE7"/><text x="483" y="608" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 5 min oldest</text>
+      <rect x="604" y="580" width="84" height="44" rx="12" fill="#111827"/><text x="646" y="608" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 7: Desserts -->
+    <g id="Dept – Desserts">
+      <rect x="732" y="418" width="330" height="230" rx="20" fill="#FFFFFF" stroke="#16A34A" stroke-width="4"/>
+      <text x="752" y="488" font-size="52">🍨</text>
+      <text x="820" y="466" font-size="22" font-weight="800" fill="#1F2937">Desserts</text>
+      <text x="820" y="492" font-size="15" fill="#6B7280">dishes to do</text>
+      <text x="1042" y="494" font-size="52" font-weight="800" fill="#111827" text-anchor="end">2</text>
+      <rect x="752" y="522" width="90" height="36" rx="18" fill="#DBEAFE"/><text x="797" y="546" font-size="17" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 2</text>
+      <rect x="850" y="522" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="895" y="546" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">🔥 0</text>
+      <rect x="948" y="522" width="90" height="36" rx="18" fill="#F3F4F6"/><text x="993" y="546" font-size="17" font-weight="800" fill="#9CA3AF" text-anchor="middle">✅ 0</text>
+      <rect x="752" y="580" width="170" height="44" rx="12" fill="#DCFCE7"/><text x="837" y="608" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 1 min oldest</text>
+      <rect x="958" y="580" width="84" height="44" rx="12" fill="#111827"/><text x="1000" y="608" font-size="16" font-weight="800" fill="#FFF" text-anchor="middle">Open ›</text>
+    </g>
+
+    <!-- Tile 8: Salad & Cold (no orders, not clickable) -->
+    <g id="Dept – Salad &amp; Cold (empty)">
+      <rect x="1086" y="418" width="330" height="230" rx="20" fill="#F3F4F6" stroke="#D1D5DB" stroke-width="4" stroke-dasharray="10 8"/>
+      <text x="1106" y="488" font-size="52" opacity="0.45">🥗</text>
+      <text x="1174" y="466" font-size="22" font-weight="800" fill="#9CA3AF">Salad &amp; Cold</text>
+      <text x="1174" y="492" font-size="15" fill="#9CA3AF">nothing to do</text>
+      <text x="1251" y="580" font-size="28" font-weight="700" fill="#9CA3AF" text-anchor="middle">😴 No orders</text>
+    </g>
+
+    <text x="24" y="690" font-size="16" fill="#6B7280">Border colour: green = fresh, yellow = hurry, red = late.   Grey dotted = nothing to cook.</text>
+  </g>
+
+  <!-- ============ PAGE 2: DEPARTMENT DETAILS ============ -->
+  <g id="Page 2 – Department details" transform="translate(1520,40)">
+    <rect width="1440" height="720" fill="#F3F4F6"/>
+    <rect width="1440" height="72" fill="#111827"/>
+    <rect x="24" y="14" width="200" height="44" rx="12" fill="#374151"/><text x="124" y="43" font-size="17" font-weight="700" fill="#FFF" text-anchor="middle">‹ All departments</text>
+    <text x="250" y="47" font-size="28" font-weight="800" fill="#FFFFFF">🔥 Tandoor</text>
+    <rect x="1000" y="18" width="128" height="36" rx="18" fill="#2563EB"/><text x="1064" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">1 ▶ Start</text>
+    <rect x="1144" y="18" width="128" height="36" rx="18" fill="#EA580C"/><text x="1208" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">2 ✔ Ready</text>
+    <rect x="1288" y="18" width="128" height="36" rx="18" fill="#16A34A"/><text x="1352" y="42" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">3 🍽 Serve</text>
+
+    <g id="Filter tabs">
+      <rect x="24" y="88" width="120" height="44" rx="22" fill="#111827"/><text x="84" y="117" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">All 6</text>
+      <rect x="156" y="88" width="140" height="44" rx="22" fill="#DBEAFE"/><text x="226" y="117" font-size="18" font-weight="800" fill="#2563EB" text-anchor="middle">🆕 New 2</text>
+      <rect x="308" y="88" width="170" height="44" rx="22" fill="#FFEDD5"/><text x="393" y="117" font-size="18" font-weight="800" fill="#EA580C" text-anchor="middle">🔥 Cooking 3</text>
+      <rect x="490" y="88" width="150" height="44" rx="22" fill="#DCFCE7"/><text x="565" y="117" font-size="18" font-weight="800" fill="#16A34A" text-anchor="middle">✅ Ready 1</text>
+      <text x="1416" y="117" font-size="16" fill="#6B7280" text-anchor="end">Oldest order first</text>
+    </g>
+
+    <!-- Item 1: Chicken Tikka (new) -->
+    <g id="Item – Chicken Tikka">
+      <rect x="24" y="152" width="684" height="124" rx="16" fill="#FFFFFF"/><rect x="24" y="152" width="12" height="124" rx="6" fill="#2563EB"/>
+      <text x="54" y="224" font-size="44">🍗</text>
+      <rect x="116" y="168" width="40" height="28" rx="8" fill="#111827"/><text x="136" y="188" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">2×</text>
+      <text x="166" y="190" font-size="22" font-weight="800" fill="#1F2937">Chicken Tikka</text>
+      <text x="116" y="218" font-size="15" fill="#6B7280">🪑 Table 5 · #101</text>
+      <rect x="116" y="228" width="84" height="28" rx="14" fill="#EEF2FF"/><text x="128" y="247" font-size="14" font-weight="600" fill="#3730A3">🌶 Spicy</text>
+      <rect x="116" y="264" width="100" height="6" rx="3" fill="#2563EB"/><rect x="220" y="264" width="100" height="6" rx="3" fill="#E5E7EB"/><rect x="324" y="264" width="100" height="6" rx="3" fill="#E5E7EB"/>
+      <rect x="444" y="168" width="100" height="32" rx="10" fill="#FEE2E2"/><text x="494" y="190" font-size="16" font-weight="800" fill="#DC2626" text-anchor="middle">⏱ 12 min</text>
+      <rect x="444" y="212" width="100" height="28" rx="14" fill="#DBEAFE"/><text x="494" y="231" font-size="14" font-weight="800" fill="#2563EB" text-anchor="middle">WAITING</text>
+      <rect x="584" y="170" width="104" height="88" rx="16" fill="#2563EB"/><text x="636" y="210" font-size="28" fill="#FFF" text-anchor="middle">▶</text><text x="636" y="240" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Start</text>
+    </g>
+
+    <!-- Item 2: Butter Naan (cooking) -->
+    <g id="Item – Butter Naan">
+      <rect x="732" y="152" width="684" height="124" rx="16" fill="#FFF7ED"/><rect x="732" y="152" width="12" height="124" rx="6" fill="#EA580C"/>
+      <text x="762" y="224" font-size="44">🫓</text>
+      <rect x="824" y="168" width="40" height="28" rx="8" fill="#111827"/><text x="844" y="188" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">4×</text>
+      <text x="874" y="190" font-size="22" font-weight="800" fill="#1F2937">Butter Naan</text>
+      <text x="824" y="218" font-size="15" fill="#6B7280">🪑 Table 5 · #101</text>
+      <rect x="824" y="228" width="168" height="28" rx="14" fill="#F3F4F6"/><text x="836" y="247" font-size="14" font-weight="600" fill="#6B7280">✨ Plain – no changes</text>
+      <rect x="824" y="264" width="100" height="6" rx="3" fill="#2563EB"/><rect x="928" y="264" width="100" height="6" rx="3" fill="#EA580C"/><rect x="1032" y="264" width="100" height="6" rx="3" fill="#E5E7EB"/>
+      <rect x="1152" y="168" width="100" height="32" rx="10" fill="#FEE2E2"/><text x="1202" y="190" font-size="16" font-weight="800" fill="#DC2626" text-anchor="middle">⏱ 12 min</text>
+      <rect x="1152" y="212" width="100" height="28" rx="14" fill="#FFEDD5"/><text x="1202" y="231" font-size="14" font-weight="800" fill="#EA580C" text-anchor="middle">COOKING</text>
+      <rect x="1292" y="170" width="104" height="88" rx="16" fill="#EA580C"/><text x="1344" y="210" font-size="28" fill="#FFF" text-anchor="middle">✔</text><text x="1344" y="240" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Ready</text>
+    </g>
+
+    <!-- Item 3: Seekh Kebab (cooking, allergy) -->
+    <g id="Item – Seekh Kebab">
+      <rect x="24" y="292" width="684" height="124" rx="16" fill="#FFF7ED"/><rect x="24" y="292" width="12" height="124" rx="6" fill="#EA580C"/>
+      <text x="54" y="364" font-size="44">🥩</text>
+      <rect x="116" y="308" width="40" height="28" rx="8" fill="#111827"/><text x="136" y="328" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">1×</text>
+      <text x="166" y="330" font-size="22" font-weight="800" fill="#1F2937">Seekh Kebab</text>
+      <text x="116" y="358" font-size="15" fill="#6B7280">🪑 Table 2 · #102</text>
+      <rect x="116" y="368" width="200" height="28" rx="14" fill="#FEE2E2"/><text x="128" y="387" font-size="14" font-weight="800" fill="#DC2626">🥜 Allergy: nuts ⚠</text>
+      <rect x="116" y="404" width="100" height="6" rx="3" fill="#2563EB"/><rect x="220" y="404" width="100" height="6" rx="3" fill="#EA580C"/><rect x="324" y="404" width="100" height="6" rx="3" fill="#E5E7EB"/>
+      <rect x="444" y="308" width="100" height="32" rx="10" fill="#FEF9C3"/><text x="494" y="330" font-size="16" font-weight="800" fill="#A16207" text-anchor="middle">⏱ 7 min</text>
+      <rect x="444" y="352" width="100" height="28" rx="14" fill="#FFEDD5"/><text x="494" y="371" font-size="14" font-weight="800" fill="#EA580C" text-anchor="middle">COOKING</text>
+      <rect x="584" y="310" width="104" height="88" rx="16" fill="#EA580C"/><text x="636" y="350" font-size="28" fill="#FFF" text-anchor="middle">✔</text><text x="636" y="380" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Ready</text>
+    </g>
+
+    <!-- Item 4: Tandoori Chicken (cooking) -->
+    <g id="Item – Tandoori Chicken">
+      <rect x="732" y="292" width="684" height="124" rx="16" fill="#FFF7ED"/><rect x="732" y="292" width="12" height="124" rx="6" fill="#EA580C"/>
+      <text x="762" y="364" font-size="44">🍗</text>
+      <rect x="824" y="308" width="40" height="28" rx="8" fill="#111827"/><text x="844" y="328" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">1×</text>
+      <text x="874" y="330" font-size="22" font-weight="800" fill="#1F2937">Tandoori Chicken</text>
+      <text x="824" y="358" font-size="15" fill="#6B7280">🥡 Parcel · #103</text>
+      <rect x="824" y="368" width="156" height="28" rx="14" fill="#EEF2FF"/><text x="836" y="387" font-size="14" font-weight="600" fill="#3730A3">📦 Pack separately</text>
+      <rect x="824" y="404" width="100" height="6" rx="3" fill="#2563EB"/><rect x="928" y="404" width="100" height="6" rx="3" fill="#EA580C"/><rect x="1032" y="404" width="100" height="6" rx="3" fill="#E5E7EB"/>
+      <rect x="1152" y="308" width="100" height="32" rx="10" fill="#DCFCE7"/><text x="1202" y="330" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 6 min</text>
+      <rect x="1152" y="352" width="100" height="28" rx="14" fill="#FFEDD5"/><text x="1202" y="371" font-size="14" font-weight="800" fill="#EA580C" text-anchor="middle">COOKING</text>
+      <rect x="1292" y="310" width="104" height="88" rx="16" fill="#EA580C"/><text x="1344" y="350" font-size="28" fill="#FFF" text-anchor="middle">✔</text><text x="1344" y="380" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Ready</text>
+    </g>
+
+    <!-- Item 5: Paneer Tikka (new) -->
+    <g id="Item – Paneer Tikka">
+      <rect x="24" y="432" width="684" height="124" rx="16" fill="#FFFFFF"/><rect x="24" y="432" width="12" height="124" rx="6" fill="#2563EB"/>
+      <text x="54" y="504" font-size="44">🧀</text>
+      <rect x="116" y="448" width="40" height="28" rx="8" fill="#111827"/><text x="136" y="468" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">2×</text>
+      <text x="166" y="470" font-size="22" font-weight="800" fill="#1F2937">Paneer Tikka</text>
+      <text x="116" y="498" font-size="15" fill="#6B7280">🪑 Table 9 · #104</text>
+      <rect x="116" y="508" width="108" height="28" rx="14" fill="#EEF2FF"/><text x="128" y="527" font-size="14" font-weight="600" fill="#3730A3">🧅 No onion</text>
+      <rect x="116" y="544" width="100" height="6" rx="3" fill="#2563EB"/><rect x="220" y="544" width="100" height="6" rx="3" fill="#E5E7EB"/><rect x="324" y="544" width="100" height="6" rx="3" fill="#E5E7EB"/>
+      <rect x="444" y="448" width="100" height="32" rx="10" fill="#DCFCE7"/><text x="494" y="470" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 3 min</text>
+      <rect x="444" y="492" width="100" height="28" rx="14" fill="#DBEAFE"/><text x="494" y="511" font-size="14" font-weight="800" fill="#2563EB" text-anchor="middle">WAITING</text>
+      <rect x="584" y="450" width="104" height="88" rx="16" fill="#2563EB"/><text x="636" y="490" font-size="28" fill="#FFF" text-anchor="middle">▶</text><text x="636" y="520" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Start</text>
+    </g>
+
+    <!-- Item 6: Garlic Naan (ready) -->
+    <g id="Item – Garlic Naan">
+      <rect x="732" y="432" width="684" height="124" rx="16" fill="#F0FDF4"/><rect x="732" y="432" width="12" height="124" rx="6" fill="#16A34A"/>
+      <text x="762" y="504" font-size="44">🫓</text>
+      <rect x="824" y="448" width="40" height="28" rx="8" fill="#111827"/><text x="844" y="468" font-size="16" font-weight="700" fill="#FFF" text-anchor="middle">3×</text>
+      <text x="874" y="470" font-size="22" font-weight="800" fill="#1F2937">Garlic Naan</text>
+      <text x="824" y="498" font-size="15" fill="#6B7280">🪑 Table 2 · #102</text>
+      <rect x="824" y="508" width="168" height="28" rx="14" fill="#F3F4F6"/><text x="836" y="527" font-size="14" font-weight="600" fill="#6B7280">✨ Plain – no changes</text>
+      <rect x="824" y="544" width="100" height="6" rx="3" fill="#2563EB"/><rect x="928" y="544" width="100" height="6" rx="3" fill="#EA580C"/><rect x="1032" y="544" width="100" height="6" rx="3" fill="#16A34A"/>
+      <rect x="1152" y="448" width="100" height="32" rx="10" fill="#DCFCE7"/><text x="1202" y="470" font-size="16" font-weight="800" fill="#16A34A" text-anchor="middle">⏱ 2 min</text>
+      <rect x="1152" y="492" width="100" height="28" rx="14" fill="#DCFCE7"/><text x="1202" y="511" font-size="14" font-weight="800" fill="#16A34A" text-anchor="middle">DONE ✓</text>
+      <rect x="1292" y="450" width="104" height="88" rx="16" fill="#16A34A"/><text x="1344" y="490" font-size="28" fill="#FFF" text-anchor="middle">🍽</text><text x="1344" y="520" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">Serve</text>
+    </g>
+
+    <!-- Bulk actions -->
+    <g id="Bulk actions">
+      <rect x="24" y="584" width="450" height="56" rx="16" fill="#2563EB"/><text x="249" y="619" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">▶ Start all new (2)</text>
+      <rect x="494" y="584" width="450" height="56" rx="16" fill="#EA580C"/><text x="719" y="619" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">✔ Ready all cooking (3)</text>
+      <rect x="964" y="584" width="452" height="56" rx="16" fill="#16A34A"/><text x="1190" y="619" font-size="18" font-weight="800" fill="#FFF" text-anchor="middle">🍽 Serve all ready (1)</text>
+    </g>
+    <text x="24" y="690" font-size="16" fill="#6B7280">Tap the big button on a dish to move it forward. Tap "All departments" to go back.</text>
+  </g>
+</svg>

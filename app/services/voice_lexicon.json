@@ -1,0 +1,70 @@
+{
+  "_comment": "Word lists for the kitchen voice command interpreter (app/services/kitchen_commands.py). Spellings are matched after lower-casing and Devanagari-to-Latin transliteration, with long vowels and doubled letters folded (taiyaar = taiyar, shuroo = shuru), except quantities, which must match exactly. Multi-word phrases win over single words. Restaurant aliases map extra spoken names to an existing menu item name; aliases for names not on that restaurant's menu are ignored. Override or extend this file with VOICE_LEXICON_PATH.",
+  "max_quantity": 50,
+  "max_transcript_chars": 160,
+  "max_tokens": 25,
+
+  "actions": {
+    "MARK_READY": [
+      "ready", "redy", "reddy", "redi", "rede", "ready hai", "ready ho gaya", "ready ho gaye",
+      "tayar", "tayaar", "taiyar", "taiyaar", "tyar", "tayyar", "tayar hai", "tayar ho gaya", "tayar ho gaye",
+      "ban gaya", "ban gaye", "ban gayi", "ban gae", "ban gai", "ban gya", "ban chuka", "ban chuke",
+      "ho gaya", "ho gaye", "ho gayi", "ho gae", "ho gai", "ho gya",
+      "zala", "zale", "jhala", "jhale", "zhala", "zhale", "tayar zala", "tayar zale", "tayar jhala", "tayar jhale", "tayar ahe", "tayar aahe",
+      "done", "complete", "completed", "finished"
+    ],
+    "START_PREPARING": [
+      "start", "started", "starting", "strat", "stat", "preparing", "prepare", "prep", "cooking", "start karo", "start kar do", "start kara",
+      "chalu", "chaalu", "chalu karo", "chalu kar do", "chalu kara", "chalu zala", "chalu jhala", "chalu ho gaya", "chalu hai",
+      "shuru", "suru", "shuru karo", "shuru kar do", "shuru kara", "suru kara", "shuru ho gaya", "suru zala", "suru jhala",
+      "banana shuru", "banana shuru karo", "banana shuru kar do", "banana chalu", "banao", "bana do", "banva", "banava"
+    ]
+  },
+
+  "unsupported_actions": [
+    "cancel", "cancelled", "canceled", "delete", "remove", "hatao", "hata do", "rad", "radd", "rad kara",
+    "serve", "served", "deliver", "delivered", "bill", "billing", "pay", "payment", "paid",
+    "add", "new order", "change", "modify", "update", "undo", "reset", "less", "kam", "kam karo", "kami", "zyada", "jast", "extra",
+    "move", "transfer", "pending", "hold"
+  ],
+  "negations": ["not", "nahi", "nahin", "nai", "nako", "mat", "never", "dont", "don't"],
+
+  "quantities": {
+    "1": ["one", "ek", "eka", "ekta", "single"],
+    "2": ["two", "do", "don", "daan", "dawn", "doan"],
+    "3": ["three", "teen", "tin", "tiin"],
+    "4": ["four", "char", "chaar", "chaar"],
+    "5": ["five", "paanch", "panch", "pach", "paach"],
+    "6": ["six", "chhe", "chhah", "saha", "sahaa"],
+    "7": ["seven", "saat", "sat"],
+    "8": ["eight", "aath", "aat", "ath"],
+    "9": ["nine", "nau", "nav", "nao"],
+    "10": ["ten", "das", "daha", "dahaa"],
+    "11": ["eleven", "gyarah", "akra"],
+    "12": ["twelve", "barah", "bara", "baara"],
+    "13": ["thirteen"], "14": ["fourteen"], "15": ["fifteen", "pandrah", "pandhra"],
+    "16": ["sixteen"], "17": ["seventeen"], "18": ["eighteen"], "19": ["nineteen"], "20": ["twenty", "bees", "vees"]
+  },
+
+  "portions": {
+    "HALF": ["half", "haf", "haaf", "haph", "aadha", "adha", "aadhi", "adhi", "ardha", "ardhi", "arda"],
+    "FULL": ["full", "ful", "phul", "fool", "pura", "poora", "pora", "purna", "puran"]
+  },
+
+  "fillers": [
+    "please", "plz", "pls", "bhai", "bhaiya", "bhaiyya", "ji", "sir", "boss", "chef", "ok", "okay", "haan", "ha",
+    "the", "a", "an", "of", "is", "are", "it", "for", "to", "now", "abhi", "ata", "aata", "jaldi", "fast", "quick",
+    "hai", "he", "hain", "ahe", "aahe", "aahet", "kar do", "kardo", "kar de", "karo", "kar", "kara", "karun", "kiya",
+    "plate", "plates", "piece", "pieces", "pcs", "pc", "nos", "number", "qty", "quantity", "portion", "portions", "x",
+    "wala", "wale", "wali", "vala", "vale", "chi", "cha", "che", "ka", "ki", "ke", "with", "n", "dish", "item", "items",
+    "order", "orders", "kot", "mark", "marked", "as", "status"
+  ],
+  "connectors": ["and", "aur", "or", "ani", "aani", "then", "plus", "also", "tatha", "va"],
+
+  "restaurants": {
+    "pari": {
+      "_comment": "The menu item is spelled 'Chicken Souo'. This alias lets Devanagari transcripts ('चिकन सूप') reach it; Latin 'chicken soup' already matches.",
+      "aliases": { "Chicken Souo": ["chicken soup"] }
+    }
+  }
+}

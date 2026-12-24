@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiter – Picture order taking (simple prototype)</title>
+<style>
+  :root{
+    --blue:#2563eb; --blue-bg:#dbeafe; --cook:#ea580c; --cook-bg:#ffedd5; --ready:#16a34a; --ready-bg:#dcfce7;
+    --late:#dc2626; --late-bg:#fee2e2; --ink:#111827; --grey:#6b7280; --line:#e5e7eb;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#d1d5db;color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+  button:focus-visible{outline:5px solid #facc15;outline-offset:2px}
+  button:disabled{cursor:default}
+
+  /* demo bar: not part of the product */
+  .demo{background:#fff;padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:15px}
+  .demo .grp{display:flex;background:#f3f4f6;border-radius:10px;padding:3px}
+  .demo .grp button{padding:7px 12px;border-radius:8px;font-weight:700}
+  .demo .grp button.on{background:#111827;color:#fff}
+  .demo .t{background:#e5e7eb;padding:8px 14px;border-radius:10px;font-weight:800;text-decoration:none;color:inherit}
+  .demo .sp{flex:1}
+
+  .stage{padding:14px}
+  .app{container-type:inline-size;container-name:w;background:#f3f4f6;margin:0 auto;max-width:1440px;border-radius:12px;overflow:hidden;
+       box-shadow:0 6px 30px rgba(0,0,0,.2);height:calc(100vh - 90px);min-height:640px;display:flex;flex-direction:column;position:relative}
+  .stage.tablet .app{max-width:834px;height:min(1112px,calc(100vh - 90px));border:10px solid #111827;border-radius:30px}
+  .stage.mobile .app{max-width:390px;height:min(844px,calc(100vh - 90px));border:10px solid #111827;border-radius:36px}
+
+  /* embedded in kot-demo.html: no demo bar, no device frame */
+  body.embed{background:#f3f4f6}
+  body.embed .demo{display:none}
+  body.embed .stage{padding:0}
+  body.embed .app{max-width:none;border-radius:0;box-shadow:none;height:100vh;min-height:0}
+
+  /* header */
+  .top{background:#111827;color:#fff;display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:72px;flex:none}
+  .home{background:#374151;border-radius:16px;width:62px;height:54px;font-size:28px;flex:none}
+  .title{flex:1;display:flex;align-items:center;gap:10px;font-size:28px;font-weight:900;min-width:0}
+  .title .tno{background:#fff;color:#111827;border-radius:14px;padding:2px 14px;font-size:34px}
+  .title small{font-size:18px;color:#9ca3af;font-weight:600}
+  .legend{display:flex;gap:8px;font-size:15px;font-weight:700}
+  .legend span{display:flex;align-items:center;gap:6px;background:#1f2937;border-radius:999px;padding:6px 12px}
+  .legend i{width:14px;height:14px;border-radius:50%;display:inline-block}
+
+  .view{display:none;flex:1;min-height:0}
+  .view.on{display:flex}
+
+  /* PAGE 1: tables */
+  #v1{flex-direction:column;overflow:auto;padding:16px}
+  /* Food the kitchen has finished: the waiter's first job, so it sits on top. */
+  .readybar{background:var(--ready);border-radius:22px;padding:10px 12px 12px;margin-bottom:16px;color:#fff;animation:glow 1.4s infinite}
+  .readybar h3{margin:0 0 8px;font-size:24px;display:flex;align-items:center;gap:8px}
+  @keyframes glow{50%{box-shadow:0 0 0 6px rgba(22,163,74,.35)}}
+  .rb-items{display:flex;flex-wrap:wrap;gap:10px}
+  .rb{background:#fff;color:#111827;border-radius:16px;padding:6px 6px 6px 8px;display:flex;align-items:center;gap:8px;font-size:22px;font-weight:900}
+  .rb .tno{background:#111827;color:#fff;border-radius:10px;padding:2px 10px;font-size:24px}
+  .rb .e{font-size:32px}
+  .rb .sv{background:var(--ready);color:#fff;border-radius:12px;padding:8px 14px;font-size:24px}
+  .tables{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+  .tbl{position:relative;aspect-ratio:1/1;border-radius:24px;background:#fff;border:6px solid #d1d5db;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;transition:transform .1s}
+  .tbl:active{transform:scale(.96)}
+  .tbl .n{font-size:58px;font-weight:900;line-height:1}
+  .tbl .s{font-size:30px;line-height:1.1;min-height:34px}
+  .tbl .amt{font-size:15px;font-weight:800;color:var(--grey)}
+  .tbl.free{background:#fff;border-style:dashed;color:#9ca3af}
+  .tbl.cook{background:var(--cook-bg);border-color:var(--cook)}
+  .tbl.ready{background:var(--ready-bg);border-color:var(--ready);animation:pulse 1.1s infinite}
+  .tbl.eat{background:var(--blue-bg);border-color:var(--blue)}
+  .tbl.bill{background:#f3e8ff;border-color:#9333ea}
+  .tbl.clean{background:#fefce8;border-color:#ca8a04;border-style:dashed}
+  .tbl.clean .n{color:#a16207}
+  .tbl.parcel .n{font-size:44px}
+  .tbl.newp{border-style:dashed;border-color:#9ca3af;background:#f9fafb}
+  .tbl.newp .n{font-size:50px}
+  @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(22,163,74,.3)}}
+  .sec{font-size:22px;font-weight:900;margin:22px 0 10px;color:#374151}
+  .sec.first{margin-top:0}
+
+  /* PAGE 2: order */
+  #v2{min-height:0}
+  .cats{flex:none;width:118px;background:#fff;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--line)}
+  .cat{border-radius:18px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:800;font-size:14px;color:#374151;border:4px solid transparent;background:#f3f4f6}
+  .cat .e{font-size:40px;line-height:1.1}
+  .cat.on{border-color:#111827;background:#fff}
+  .menu{flex:1;overflow:auto;padding:12px;min-width:0}
+  .find{width:100%;font:inherit;font-size:20px;padding:12px 16px;border-radius:16px;border:3px solid var(--line);margin-bottom:12px;background:#fff}
+  .find:focus{outline:none;border-color:var(--blue)}
+  .dishes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .dish{position:relative;background:#fff;border-radius:20px;padding:12px 8px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;border:4px solid transparent;box-shadow:0 3px 0 rgba(0,0,0,.08);transition:transform .08s}
+  .dish:active{transform:scale(.95)}
+  .dish .e{font-size:62px;line-height:1.1}
+  .dish .nm{font-size:16px;font-weight:800;text-align:center;line-height:1.15;min-height:37px;display:flex;align-items:center}
+  .dish .pr{font-size:16px;color:var(--grey);font-weight:700}
+  .dish .veg{position:absolute;top:10px;left:10px;width:18px;height:18px;border:2px solid var(--ready);border-radius:3px;display:flex;align-items:center;justify-content:center}
+  .dish .veg i{width:8px;height:8px;border-radius:50%;background:var(--ready)}
+  .dish .veg.nv{border-color:#b91c1c} .dish .veg.nv i{background:#b91c1c}
+  .dish.in{border-color:var(--blue);background:#eff6ff}
+  .dish .cnt{position:absolute;top:-8px;right:-8px;min-width:46px;height:46px;border-radius:23px;background:var(--blue);color:#fff;font-size:26px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 8px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+  .dish.bump .cnt{animation:bump .3s}
+  @keyframes bump{50%{transform:scale(1.35)}}
+  .dwrap{position:relative}
+  .dwrap .dish{width:100%;height:100%;padding-bottom:52px}
+  .dwrap .dish .pr{position:absolute;left:14px;bottom:16px}
+  .numbtn{position:absolute;right:6px;bottom:6px;width:52px;height:42px;border-radius:14px;background:#fef9c3;font-size:24px;box-shadow:0 2px 0 rgba(0,0,0,.15)}
+  .numbtn:active{transform:scale(.92)}
+  .qb .qn{width:auto;min-width:46px;padding:0 6px;background:#fff;border:3px dashed #93c5fd;font-size:24px}
+
+  /* number pad */
+  .qsheet{background:#fff;border-radius:24px;width:min(420px,100%);max-height:100%;overflow:auto;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+  .qs-head{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:900}
+  .qs-head .e{font-size:44px}
+  .qs-head span.nm{flex:1;line-height:1.1}
+  .qs-head button{width:52px;height:48px;border-radius:14px;background:#e5e7eb;font-size:24px}
+  .qshow{margin:10px 0;border-radius:18px;background:var(--blue-bg);color:var(--blue);font-size:64px;font-weight:900;text-align:center;line-height:1.2}
+  .qquick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .qquick button{height:58px;border-radius:14px;background:#f3f4f6;font-size:26px;font-weight:900;border:3px solid transparent}
+  .qquick button.on{border-color:var(--blue);background:var(--blue-bg)}
+  .qkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .qkeys button{height:62px;border-radius:14px;background:#e5e7eb;font-size:30px;font-weight:900}
+  .qok{width:100%;margin-top:10px;height:72px;border-radius:18px;background:var(--blue);color:#fff;font-size:28px;font-weight:900;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+  .qok.del{background:var(--late)}
+  .dish.off{opacity:.4;filter:grayscale(1)}
+  .dish.off::after{content:"🚫";position:absolute;top:30px;font-size:44px}
+
+  /* ticket (right side on big screens, bottom sheet on small) */
+  .ticket{flex:none;width:400px;background:#fff;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .tk-head{display:none}
+  .tk-body{flex:1;overflow:auto;padding:12px}
+  .grp-t{font-size:15px;font-weight:900;color:var(--grey);margin:4px 0 8px;display:flex;align-items:center;gap:8px}
+  .grp-t:not(:first-child){margin-top:18px}
+  .ln{background:#f9fafb;border-radius:16px;padding:8px 10px;margin-bottom:8px;border:3px solid transparent}
+  .ln.open{border-color:var(--blue);background:#fff}
+  .ln .r{display:flex;align-items:center;gap:8px}
+  .ln .e{font-size:34px}
+  .ln .nm{flex:1;font-weight:800;font-size:17px;line-height:1.15;min-width:0}
+  .ln .nm small{display:block;font-weight:700;color:var(--grey);font-size:14px}
+  .qb{display:flex;align-items:center;gap:4px}
+  .qb button{width:46px;height:46px;border-radius:14px;font-size:28px;font-weight:900;background:#e5e7eb}
+  .qb .plus{background:var(--blue);color:#fff}
+  .qb b{min-width:34px;text-align:center;font-size:26px}
+  .ln .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .tag{background:var(--blue-bg);border-radius:12px;padding:3px 10px;font-size:15px;font-weight:700}
+  .tag.danger{background:var(--late);color:#fff}
+  .notebtn{width:46px;height:46px;border-radius:14px;background:#fef9c3;font-size:24px}
+  .notes{display:none;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .ln.open .notes{display:flex}
+  .nt{border-radius:14px;padding:8px 12px;background:#f3f4f6;border:3px solid transparent;font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px}
+  .nt .ic{font-size:24px}
+  .nt.on{border-color:var(--blue);background:var(--blue-bg)}
+  .nt.danger.on{border-color:var(--late);background:var(--late-bg);color:var(--late)}
+  .sent .q{font-size:24px;font-weight:900;min-width:44px}
+  .st{border-radius:14px;padding:6px 10px;font-size:22px;font-weight:900;white-space:nowrap}
+  .st.new{background:var(--blue-bg);color:var(--blue)}
+  .st.cook{background:var(--cook-bg);color:var(--cook)}
+  .st.ready{background:var(--ready);color:#fff;animation:pulse 1.1s infinite;height:52px;padding:0 14px}
+  .st.served{background:#f3f4f6;color:var(--grey)}
+  .ln.done .e,.ln.done .nm,.ln.done .q{opacity:.55}
+  /* "One more of the same" (ek aur naan): the most common add-on request. */
+  .again{width:52px;height:46px;border-radius:14px;background:var(--blue-bg);color:var(--blue);font-size:20px;font-weight:900;flex:none}
+  .empty{color:#9ca3af;text-align:center;font-size:20px;padding:30px 10px;line-height:1.5}
+  .empty .big{font-size:60px;display:block}
+  .tk-foot{flex:none;border-top:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
+  .sum{display:flex;justify-content:space-between;font-size:18px;font-weight:800;color:#374151}
+  .sum b{font-size:26px;color:var(--ink)}
+  .send{white-space:nowrap;height:80px;border-radius:20px;background:var(--cook);color:#fff;font-size:30px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+  .send:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+  .send:disabled{background:#d1d5db;color:#6b7280;box-shadow:none}
+  .send .badge{background:#fff;color:var(--cook);border-radius:999px;min-width:44px;height:44px;display:flex;align-items:center;justify-content:center;padding:0 10px}
+  .billbtn{height:80px;border-radius:20px;background:#9333ea;color:#fff;font-size:28px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+  .hint{font-size:15px;color:var(--grey);text-align:center;font-weight:700}
+  .bar{display:none}
+
+  /* bill sheet: bill -> pay mode -> paid */
+  .modal{position:absolute;inset:0;z-index:20;background:rgba(17,24,39,.55);display:none;align-items:center;justify-content:center;padding:16px}
+  .modal.on{display:flex}
+  .bsheet{background:#fff;border-radius:24px;width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+  .bs-head{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#9333ea;color:#fff;font-size:26px;font-weight:900}
+  .bs-head span{flex:1}
+  .bs-head button{width:52px;height:48px;border-radius:14px;background:rgba(255,255,255,.2);font-size:24px;color:#fff}
+  .bs-body{overflow:auto;padding:12px 16px}
+  .bl{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:17px}
+  .bl .q{font-weight:900;min-width:36px} .bl .e{font-size:24px} .bl .nm{flex:1;font-weight:700} .bl .p{font-weight:800}
+  .tot{margin-top:10px;font-size:16px;color:#374151}
+  .tot div{display:flex;justify-content:space-between;padding:2px 0}
+  .tot .big{font-size:30px;font-weight:900;color:var(--ink);border-top:3px solid var(--ink);margin-top:6px;padding-top:6px}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+  .mode{border-radius:18px;padding:10px 4px;background:#f3f4f6;border:4px solid transparent;display:flex;flex-direction:column;align-items:center;font-size:17px;font-weight:800}
+  .mode .ic{font-size:44px;line-height:1.1}
+  .mode.on{border-color:#9333ea;background:#faf5ff}
+  .pay{margin-top:12px;text-align:center}
+  .qr{width:200px;height:200px;margin:6px auto;display:block}
+  .cash{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .cash button{border-radius:14px;padding:10px 14px;background:#f3f4f6;font-size:20px;font-weight:900;border:3px solid transparent}
+  .cash button.on{border-color:var(--ready);background:var(--ready-bg)}
+  .change{margin-top:10px;font-size:24px;font-weight:900;color:var(--ready)}
+  .bs-foot{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:10px}
+  .bs-foot button{flex:1;height:72px;border-radius:18px;font-size:24px;font-weight:900}
+  .print{background:#e5e7eb;flex:.6 !important}
+  .paid{background:var(--ready);color:#fff;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+  .paid:disabled{background:#d1d5db;color:#6b7280;box-shadow:none}
+
+  /* toast */
+  .toast{position:fixed;left:50%;bottom:120px;transform:translate(-50%,260px);background:#111827;color:#fff;border-radius:20px;display:flex;align-items:center;gap:14px;padding:12px 14px 12px 20px;z-index:30;transition:transform .25s;font-size:22px;font-weight:800;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:92vw}
+  .toast.show{transform:translate(-50%,0)}
+  .toast button{background:#facc15;color:#111827;border-radius:14px;padding:10px 16px;font-size:24px;font-weight:900}
+
+  /* tablet */
+  @container w (max-width: 999px){
+    .legend{display:none}
+    .tables{grid-template-columns:repeat(4,1fr)}
+    #v2{flex-direction:column}
+    .cats{width:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px}
+    .cat{flex:none;min-width:92px}
+    .menu{padding-bottom:110px}
+    .ticket{position:absolute;left:0;right:0;bottom:0;top:72px;width:auto;border-left:0;z-index:10;transform:translateY(100%);transition:transform .25s;border-radius:24px 24px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25)}
+    .ticket.open{transform:none}
+    .tk-head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);font-size:24px;font-weight:900}
+    .tk-head span{flex:1}
+    .tk-head button{width:56px;height:52px;border-radius:14px;background:#e5e7eb;font-size:26px}
+    .bar{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:9;padding:10px 12px;gap:10px;background:rgba(243,244,246,.97);border-top:1px solid #d1d5db}
+    .bar .see{flex:1;white-space:nowrap;height:72px;border-radius:20px;background:#111827;color:#fff;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:10px}
+    .bar .see .bell{background:var(--ready);border-radius:999px;padding:2px 10px;animation:pulse 1.1s infinite}
+    .bar .send{flex:1.3;height:72px;font-size:26px}
+  }
+  /* phone */
+  @container w (max-width: 560px){
+    .top{min-height:62px;padding:8px 10px}
+    .home{width:52px;height:46px;font-size:24px}
+    .title{font-size:22px} .title .tno{font-size:26px} .title small{display:none}
+    .ticket{top:62px}
+    #v1{padding:10px}
+    .readybar h3{font-size:20px}
+    .rb{font-size:18px} .rb .e{font-size:26px} .rb .tno{font-size:20px} .rb .sv{font-size:20px;padding:6px 10px}
+    .tables{grid-template-columns:repeat(3,1fr);gap:10px}
+    .tbl .n{font-size:44px} .tbl .s{font-size:24px;min-height:28px}
+    .cat{min-width:76px;padding:6px 2px;font-size:12px} .cat .e{font-size:32px}
+    .menu{padding:10px 10px 104px}
+    .find{font-size:17px;padding:10px 12px}
+    .dishes{grid-template-columns:repeat(2,1fr);gap:10px}
+    .dish .e{font-size:52px}
+    .bar .see{font-size:19px;height:66px;flex:1.2;gap:6px} .bar .send{font-size:20px;height:66px;flex:1;gap:6px}
+    .send .badge{min-width:36px;height:36px}
+  }
+</style>
+</head>
+<body>
+
+<div class="demo">
+  <b>🧑‍🍳 Picture Waiter</b>
+  <div class="grp" id="devices">
+    <button data-dev="auto" class="on">🖥 Full</button>
+    <button data-dev="tablet">📱 Tablet</button>
+    <button data-dev="mobile">📲 Phone</button>
+  </div>
+  <span class="sp"></span>
+  <a class="t" href="kot-simple.html" target="_blank">👨‍🍳 Open kitchen</a>
+  <a class="t" href="kot-demo.html">🖥 Waiter + kitchen together</a>
+  <button class="t" id="reset">↺ Reset</button>
+</div>
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+    <header class="top">
+      <button class="home" id="home" aria-label="All tables" style="display:none">🏠</button>
+      <div class="title" id="title"></div>
+      <div class="legend" id="legend">
+        <span><i style="border:2px dashed #9ca3af"></i>Free</span>
+        <span><i style="background:var(--cook)"></i>⏳🔥 In kitchen</span>
+        <span><i style="background:var(--ready)"></i>🔔 Take food</span>
+        <span><i style="background:var(--blue)"></i>🍽 Eating</span>
+        <span><i style="background:#9333ea"></i>🧾 Bill</span>
+        <span><i style="background:#ca8a04"></i>🧹 Clean</span>
+      </div>
+    </header>
+
+    <!-- PAGE 1: pick a table -->
+    <section class="view on" id="v1"></section>
+
+    <!-- PAGE 2: take the order -->
+    <section class="view" id="v2">
+      <nav class="cats" id="cats"></nav>
+      <div class="menu" id="menu">
+        <input class="find" id="find" type="search" placeholder="🔍 Type dish name or number…" autocomplete="off">
+        <div class="dishes" id="dishes"></div>
+      </div>
+      <aside class="ticket" id="ticket">
+        <div class="tk-head"><span id="tkTitle">🧾</span><button id="tkClose" aria-label="Close">✕</button></div>
+        <div class="tk-body" id="tkBody"></div>
+        <div class="tk-foot" id="tkFoot"></div>
+      </aside>
+      <div class="bar" id="bar"></div>
+    </section>
+
+    <!-- bill sheet -->
+    <div class="modal" id="billModal" role="dialog" aria-label="Bill"><div class="bsheet" id="bsheet"></div></div>
+    <!-- number pad -->
+    <div class="modal" id="qtyModal" role="dialog" aria-label="How many"><div class="qsheet" id="qsheet"></div></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="undo">↩</button></div>
+
+<script src="js/demo-kot-store.js"></script>
+<script>
+(function(){
+  'use strict';
+  var S = window.DemoStore;   // shared with the kitchen page (js/demo-kot-store.js)
+  if(/[?&]embed=1/.test(location.search)) document.body.classList.add('embed');
+
+  // Sent lines live in the shared store (the kitchen sees them at once).
+  // The cart (picked, not sent yet) stays on this device until Send.
+  var state = S.read();
+  var carts = {};            // tableKey -> [{d, q, notes}]
+  var localParcels = [];     // parcel keys opened here but not sent yet
+  var openKey = null, cat = 'top', query = '', openLine = -1, undo = null, sheet = false;
+  var bill = null;           // open bill sheet: {k, mode, given}
+  var qpad = null;           // open number pad: {d: dishId, line: index|-1, v: 'typed digits', fresh}
+  var knownReady = null;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function rs(n){ return '₹' + n.toLocaleString('en-IN'); }
+  function qty(lines){ return lines.reduce(function(s,l){return s+l.q;},0); }
+  function amount(lines){ return lines.reduce(function(s,l){return s+l.q*S.dish(l.d).p;},0); }
+  function cart(k){ return carts[k] || (carts[k] = []); }
+  function sentOf(k){ return state.lines.filter(function(l){ return l.t===k; }); }
+  function isParcel(k){ return k.charAt(0)==='P'; }
+  function num(k){ return k.slice(1); }
+
+  // Table life: free -> 🔥 in kitchen -> 🔔 take food -> 🍽 eating -> 🧾 bill -> 🧹 clean -> free
+  function meta(k){ return (state.tables || {})[k] || {}; }
+  function inKitchen(k){ return sentOf(k).some(function(l){ return l.st!=='served'; }); }
+  function tState(k){
+    var sent = sentOf(k), m = meta(k);
+    if(m.clean) return 'clean';
+    if(sent.some(function(l){return l.st==='ready';})) return 'ready';
+    if(sent.some(function(l){return l.st==='new' || l.st==='cook';})) return 'cook';
+    if(m.bill && sent.length) return 'bill';
+    return sent.length ? 'eat' : 'free';
+  }
+  var ICON = {free:'', cook:'🔥', ready:'🔔', eat:'🍽', bill:'🧾', clean:'🧹'};
+  var ST_ICON = {new:'⏳', cook:'🔥'};
+  function beep(f){
+    try{ var C=window.AudioContext||window.webkitAudioContext, c=new C(), o=c.createOscillator(), g=c.createGain();
+      o.frequency.value=f; g.gain.value=.08; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime+.15); setTimeout(function(){c.close();},400);}catch(e){}
+  }
+
+  /* ---------------- page 1: tables ---------------- */
+  function tileHtml(k){
+    var st = tState(k), amt = st==='bill' ? S.billOf(sentOf(k)).total : amount(sentOf(k)) + amount(cart(k));
+    // ✏ = dishes picked but not sent yet.
+    var sub = ICON[st] + (cart(k).length ? ' ✏' : '');
+    if(st==='clean') amt = 0;
+    return '<button class="tbl '+st+(isParcel(k)?' parcel':'')+'" data-t="'+k+'" aria-label="'+(isParcel(k)?'Parcel ':'Table ')+num(k)+'">'+
+      '<span class="n">'+(isParcel(k)?'🥡'+num(k):num(k))+'</span><span class="s">'+sub+'</span>'+
+      '<span class="amt">'+(amt?rs(amt):'&nbsp;')+'</span></button>';
+  }
+  function parcelKeys(){
+    var keys = {};
+    state.lines.forEach(function(l){ if(isParcel(l.t)) keys[l.t]=1; });
+    localParcels.forEach(function(k){ keys[k]=1; });
+    return Object.keys(keys).sort(function(a,b){ return num(a)-num(b); });
+  }
+  function readyBar(){
+    var ready = state.lines.filter(function(l){return l.st==='ready';}).sort(function(a,b){return a.at-b.at;});
+    if(!ready.length) return '';
+    return '<div class="readybar"><h3>🔔 Take food <span style="font-size:18px;opacity:.85">('+ready.length+')</span></h3><div class="rb-items">'+
+      ready.map(function(l){
+        var m = S.dish(l.d);
+        return '<span class="rb"><span class="tno">'+S.tableLabel(l.t)+'</span>'+l.q+'× <span class="e">'+m.e+'</span>'+
+          '<button class="sv" data-serve="'+l.id+'" aria-label="Served '+esc(m.n)+' to '+S.tableLabel(l.t)+'">▶ 🍽</button></span>';
+      }).join('')+'</div></div>';
+  }
+  function renderTables(){
+    $('home').style.display='none'; $('legend').style.display='';
+    $('title').innerHTML = '🧑‍🍳 <small>Tap a table</small>';
+    var dine = []; for(var i=1;i<=S.TABLE_COUNT;i++) dine.push('T'+i);
+    $('v1').innerHTML = readyBar() +
+      '<div class="sec first">🪑 Tables</div><div class="tables">'+dine.map(tileHtml).join('')+'</div>'+
+      '<div class="sec">🥡 Parcel</div><div class="tables">'+parcelKeys().map(tileHtml).join('')+
+        '<button class="tbl newp" id="newParcel" aria-label="New parcel"><span class="n">➕</span><span class="s">🥡</span><span class="amt">&nbsp;</span></button></div>';
+  }
+
+  /* ---------------- page 2: order ---------------- */
+  function cartCount(id){ return cart(openKey).filter(function(l){return l.d===id;}).reduce(function(s,l){return s+l.q;},0); }
+
+  function renderCats(){
+    $('cats').innerHTML = S.CATS.map(function(c){
+      return '<button class="cat'+(cat===c.id&&!query?' on':'')+'" data-cat="'+c.id+'"><span class="e">'+c.e+'</span>'+esc(c.n)+'</button>';
+    }).join('');
+  }
+  function renderDishes(bumpId){
+    var q = query.trim().toLowerCase();
+    var list = S.MENU.filter(function(m){
+      if(q) return m.n.toLowerCase().indexOf(q)>-1 || String(m.id)===q;
+      return cat==='top' ? m.top : m.cat===cat;
+    });
+    $('dishes').innerHTML = list.length ? list.map(function(m){
+      var c = cartCount(m.id);
+      // Tap picture = +1. 🔢 = pick a number (10 rotis in two taps).
+      return '<div class="dwrap"><button class="dish'+(c?' in':'')+(m.ok?'':' off')+(bumpId===m.id?' bump':'')+'" data-d="'+m.id+'"'+(m.ok?'':' disabled')+' aria-label="'+esc(m.n)+', '+rs(m.p)+'">'+
+        '<span class="veg'+(m.veg?'':' nv')+'"><i></i></span>'+
+        (c?'<span class="cnt">'+c+'</span>':'')+
+        '<span class="e">'+m.e+'</span><span class="nm">'+esc(m.n)+'</span><span class="pr">'+rs(m.p)+'</span></button>'+
+        (m.ok?'<button class="numbtn" data-qd="'+m.id+'" aria-label="How many '+esc(m.n)+'">🔢</button>':'')+'</div>';
+    }).join('') : '<div class="empty" style="grid-column:1/-1"><span class="big">🤷</span>No dish found</div>';
+  }
+  function lineTags(notes){
+    return notes.length ? '<div class="tags">'+notes.map(function(n){
+      return '<span class="tag'+(S.isAllergy(n)?' danger':'')+'">'+S.noteIcon(n)+' '+esc(n)+'</span>';
+    }).join('')+'</div>' : '';
+  }
+  function renderTicket(){
+    var c = cart(openKey), sent = sentOf(openKey);
+    var newQ = qty(c), html = '';
+    if(c.length){
+      html += '<div class="grp-t">✏ NEW <span style="color:var(--blue)">('+newQ+')</span></div>';
+      html += c.map(function(l,i){
+        var m = S.dish(l.d);
+        return '<div class="ln'+(openLine===i?' open':'')+'">'+
+          '<div class="r"><span class="e">'+m.e+'</span><span class="nm">'+esc(m.n)+'<small>'+rs(m.p*l.q)+'</small></span>'+
+            '<button class="notebtn" data-note="'+i+'" aria-label="Special request">📝</button>'+
+            '<span class="qb"><button data-minus="'+i+'" aria-label="One less">'+(l.q===1?'🗑':'−')+'</button><button class="qn" data-qline="'+i+'" aria-label="Type quantity">'+l.q+'</button><button class="plus" data-plus="'+i+'" aria-label="One more">+</button></span></div>'+
+          lineTags(l.notes)+
+          '<div class="notes">'+S.NOTES.map(function(n){
+            var on = l.notes.indexOf(n[0])>-1;
+            return '<button class="nt'+(n[2]?' danger':'')+(on?' on':'')+'" data-ln="'+i+'" data-nt="'+esc(n[0])+'"><span class="ic">'+n[1]+'</span>'+esc(n[0])+'</button>';
+          }).join('')+'</div></div>';
+      }).join('');
+    }
+    if(sent.length){
+      html += '<div class="grp-t">👨‍🍳 SENT TO KITCHEN</div>';
+      // Ready first: that is what the waiter must act on.
+      var order = {ready:0, cook:1, new:2, served:3};
+      html += sent.slice().sort(function(a,b){ return order[a.st]-order[b.st] || a.at-b.at; }).map(function(l){
+        var m = S.dish(l.d);
+        var st = l.st==='ready' ? '<button class="st ready" data-serve="'+l.id+'" aria-label="Mark served">🔔 ▶ 🍽</button>'
+               : l.st==='served' ? '<span class="st served">🍽 ✓</span>'
+               : '<span class="st '+l.st+'">'+ST_ICON[l.st]+'</span>';
+        return '<div class="ln sent'+(l.st==='served'?' done':'')+'"><div class="r"><span class="q">'+l.q+'×</span><span class="e">'+m.e+'</span>'+
+          '<span class="nm">'+esc(m.n)+'</span>'+st+
+          '<button class="again" data-again="'+l.id+'" aria-label="One more '+esc(m.n)+'">+1</button></div>'+lineTags(l.notes)+'</div>';
+      }).join('');
+    }
+    if(!html) html = '<div class="empty"><span class="big">👈</span>Tap pictures to add dishes</div>';
+    $('tkBody').innerHTML = html;
+    $('tkTitle').textContent = '🧾 ' + (isParcel(openKey) ? '🥡' : 'Table ') + num(openKey);
+
+    var total = amount(sent) + amount(c);
+    var send = '<button class="send" data-send="1"'+(newQ?'':' disabled')+'>'+(newQ?'<span class="badge">'+newQ+'</span>':'')+'▶ 👨‍🍳 Send</button>';
+    // Bill only once all food is served and nothing new is picked.
+    var canBill = sent.length && !c.length && !inKitchen(openKey);
+    var billBtn = '<button class="billbtn" data-bill="1">🧾 Bill ▶ 💰</button>';
+    var main = canBill ? billBtn : send;
+    var hint = (sent.length && !c.length && inKitchen(openKey)) ? '<div class="hint">🧾 Bill after all food is 🍽 served</div>' : '';
+    $('tkFoot').innerHTML = '<div class="sum"><span>Total</span><b>'+rs(total)+'</b></div>' + hint + main;
+
+    var ready = sent.filter(function(l){return l.st==='ready';}).length;
+    $('bar').innerHTML = '<button class="see" id="seeTicket">🧾 '+rs(total)+(ready?' <span class="bell">🔔 '+ready+'</span>':'')+'</button>' + main;
+    $('ticket').classList.toggle('open', sheet);
+  }
+  function renderOrder(bumpId){
+    $('home').style.display=''; $('legend').style.display='none';
+    $('title').innerHTML = '<span class="tno">'+(isParcel(openKey)?'🥡 '+num(openKey):num(openKey))+'</span><small>'+(isParcel(openKey)?'Parcel':'Table')+'</small>';
+    renderCats(); renderDishes(bumpId); renderTicket();
+  }
+
+  /* ---------------- bill sheet ---------------- */
+  // Tiny fake QR (demo only): finder squares + pattern seeded by the amount.
+  function qrSvg(seed){
+    var n = 25, cells = '', x = seed * 9301 + 49297;
+    function rnd(){ x = (x * 9301 + 49297) % 233280; return x / 233280; }
+    function finder(cx, cy){ return '<rect x="'+cx+'" y="'+cy+'" width="7" height="7" fill="#111"/><rect x="'+(cx+1)+'" y="'+(cy+1)+'" width="5" height="5" fill="#fff"/><rect x="'+(cx+2)+'" y="'+(cy+2)+'" width="3" height="3" fill="#111"/>'; }
+    for(var i=0;i<n;i++) for(var j=0;j<n;j++){
+      var inF = (i<8&&j<8)||(i<8&&j>n-9)||(i>n-9&&j<8);
+      if(!inF && rnd()>.52) cells += '<rect x="'+j+'" y="'+i+'" width="1" height="1" fill="#111"/>';
+    }
+    return '<svg class="qr" viewBox="-1 -1 '+(n+2)+' '+(n+2)+'" role="img" aria-label="UPI QR (demo)"><rect x="-1" y="-1" width="'+(n+2)+'" height="'+(n+2)+'" fill="#fff"/>'+cells+finder(0,0)+finder(n-7,0)+finder(0,n-7)+'</svg>';
+  }
+  function cashChoices(total){
+    var out = [total], up100 = Math.ceil(total/100)*100;
+    [up100, 500, 1000, 2000].forEach(function(v){ if(v>total && out.indexOf(v)<0) out.push(v); });
+    return out.sort(function(a,b){return a-b;}).slice(0,5);
+  }
+  function renderBill(){
+    var on = !!bill && sentOf(bill.k).length > 0;
+    $('billModal').classList.toggle('on', on);
+    if(!on) return;
+    var k = bill.k, lines = sentOf(k), b = S.billOf(lines);
+    // Same dish ordered in two rounds = one bill line.
+    var merged = {}, order = [];
+    lines.forEach(function(l){ if(!merged[l.d]){ merged[l.d] = 0; order.push(l.d); } merged[l.d] += l.q; });
+    var pay = '';
+    if(bill.mode==='upi') pay = qrSvg(b.total)+'<div style="font-weight:900;font-size:22px">📱 Scan ▶ '+rs(b.total)+'</div><div class="hint">Demo QR</div>';
+    if(bill.mode==='cash'){
+      pay = '<div class="cash">'+cashChoices(b.total).map(function(v){
+        return '<button class="'+(bill.given===v?'on':'')+'" data-given="'+v+'">💵 '+(v===b.total?'Exact':rs(v))+'</button>';
+      }).join('')+'</div>'+
+      (bill.given ? '<div class="change">'+(bill.given>b.total ? '↩ Give back '+rs(bill.given-b.total) : '✓ No change')+'</div>' : '');
+    }
+    if(bill.mode==='card') pay = '<div style="font-size:60px">💳</div><div style="font-weight:900;font-size:22px">Swipe / tap card ▶ '+rs(b.total)+'</div>';
+    var ready = bill.mode && (bill.mode!=='cash' || bill.given);
+    $('bsheet').innerHTML =
+      '<div class="bs-head"><span>🧾 '+(isParcel(k)?'🥡 Parcel ':'Table ')+num(k)+'</span><button data-billclose="1" aria-label="Close">✕</button></div>'+
+      '<div class="bs-body">'+
+        order.map(function(id){ var m = S.dish(id);
+          return '<div class="bl"><span class="q">'+merged[id]+'×</span><span class="e">'+m.e+'</span><span class="nm">'+esc(m.n)+'</span><span class="p">'+rs(merged[id]*m.p)+'</span></div>';
+        }).join('')+
+        '<div class="tot"><div><span>Subtotal</span><b>'+rs(b.sub)+'</b></div><div><span>CGST 2.5%</span><span>'+rs(b.cgst)+'</span></div>'+
+          '<div><span>SGST 2.5%</span><span>'+rs(b.sgst)+'</span></div><div class="big"><span>Total</span><span>'+rs(b.total)+'</span></div></div>'+
+        '<div class="modes">'+[['cash','💵','Cash'],['upi','📱','UPI'],['card','💳','Card']].map(function(m){
+          return '<button class="mode'+(bill.mode===m[0]?' on':'')+'" data-mode="'+m[0]+'"><span class="ic">'+m[1]+'</span>'+m[2]+'</button>';
+        }).join('')+'</div>'+
+        '<div class="pay">'+pay+'</div>'+
+      '</div>'+
+      '<div class="bs-foot"><button class="print" data-print="1">🖨 Print</button>'+
+        '<button class="paid" data-paid="1"'+(ready?'':' disabled')+'>✅ Paid '+rs(b.total)+'</button></div>';
+  }
+  function openBill(k){
+    bill = {k:k, mode:null, given:0};
+    // Everyone sees 🧾 on this table now (bill asked).
+    S.update(function(s){ s.tables = s.tables || {}; var m = s.tables[k] || (s.tables[k] = {}); if(!m.bill) m.bill = Date.now(); });
+    renderBill();
+  }
+  function markPaid(){
+    var k = bill.k, mode = bill.mode, lines = sentOf(k), b = S.billOf(lines);
+    var before = JSON.stringify({lines:lines, meta:meta(k)});
+    var billNo = S.update(function(s){
+      s.bills.push({no:++s.billSeq, t:k, lines:lines, total:b.total, mode:mode, at:Date.now()});
+      s.lines = s.lines.filter(function(l){ return l.t!==k; });
+      s.tables[k] = {clean:true};   // guests leave, table must be cleaned
+      return s.billSeq;
+    });
+    bill = null; renderBill();
+    carts[k] = [];
+    localParcels = localParcels.filter(function(x){ return x!==k; });
+    beep(1320); setTimeout(function(){beep(1568);},150);
+    toast('✅ '+rs(b.total)+' '+({cash:'💵',upi:'📱',card:'💳'})[mode]+' · #'+billNo, function(){
+      var o = JSON.parse(before);
+      S.update(function(s){
+        s.bills = s.bills.filter(function(x){ return x.no!==billNo; });
+        s.lines = s.lines.concat(o.lines);
+        s.tables[k] = o.meta;
+      });
+    });
+    show(1);
+  }
+  // Tap a 🧹 table after cleaning: it becomes free for the next guests.
+  function markClean(k){
+    S.update(function(s){ delete s.tables[k]; });
+    toast('✅ '+(isParcel(k)?'🥡':'Table ')+num(k)+' free', function(){
+      S.update(function(s){ s.tables[k] = {clean:true}; });
+    });
+  }
+
+  /* ---------------- number pad ---------------- */
+  var QUICK = [2,3,4,5,6,8,10,12,15,20];
+  // From a dish picture: edits its plain line. From the ticket: edits that line.
+  function openQty(dishId, lineIdx){
+    var c = cart(openKey), cur = 0;
+    if(lineIdx>-1) cur = c[lineIdx].q;
+    else { var pl = c.filter(function(l){ return l.d===dishId && !l.notes.length; })[0]; cur = pl ? pl.q : 0; }
+    qpad = {d:dishId, line:lineIdx, v:String(cur||''), fresh:true};
+    renderQty();
+  }
+  function renderQty(){
+    $('qtyModal').classList.toggle('on', !!qpad);
+    if(!qpad) return;
+    var m = S.dish(qpad.d), n = +qpad.v || 0;
+    var line = qpad.line>-1 ? cart(openKey)[qpad.line] : null;
+    var keys = [1,2,3,4,5,6,7,8,9,'⌫',0,'C'];
+    $('qsheet').innerHTML =
+      '<div class="qs-head"><span class="e">'+m.e+'</span><span class="nm">'+esc(m.n)+
+        (line && line.notes.length ? '<br><small style="font-size:15px;color:var(--grey)">'+line.notes.map(S.noteIcon).join(' ')+'</small>' : '')+
+        '</span><button data-qclose="1" aria-label="Close">✕</button></div>'+
+      '<div class="qshow" aria-live="polite">'+n+'<span style="font-size:36px">×</span></div>'+
+      '<div class="qquick">'+QUICK.map(function(v){ return '<button class="'+(n===v?'on':'')+'" data-qset="'+v+'">'+v+'</button>'; }).join('')+'</div>'+
+      '<div class="qkeys">'+keys.map(function(k){ return '<button data-qkey="'+k+'">'+k+'</button>'; }).join('')+'</div>'+
+      '<button class="qok'+(n?'':' del')+'" data-qok="1">'+(n ? '✓ '+n+'× '+m.e+'  '+rs(n*m.p) : '🗑 Remove')+'</button>';
+  }
+  function applyQty(){
+    var n = Math.min(99, +qpad.v || 0), c = cart(openKey), d = qpad.d;
+    var idx = qpad.line;
+    if(idx<0) idx = c.findIndex ? c.findIndex(function(l){ return l.d===d && !l.notes.length; }) : -1;
+    if(idx>-1){ if(n) c[idx].q = n; else { c.splice(idx,1); openLine=-1; } }
+    else if(n) c.push({d:d, q:n, notes:[]});
+    qpad = null; renderQty();
+    beep(740); renderOrder(d);
+  }
+
+  function render(){ if(openKey) renderOrder(); else renderTables(); renderBill(); renderQty(); }
+  function show(v){
+    $('v1').classList.toggle('on',v===1); $('v2').classList.toggle('on',v===2);
+    if(v===1){ openKey=null; sheet=false; qpad=null; }
+    render();
+  }
+  function openTable(k){ openKey=k; cat='top'; query=''; $('find').value=''; openLine=-1; sheet=false; show(2); $('menu').scrollTop=0; }
+
+  /* ---------------- actions ---------------- */
+  var toastT;
+  function toast(msg, undoFn){
+    undo = undoFn || null;
+    $('toastMsg').textContent = msg; $('undo').style.display = undo ? '' : 'none';
+    $('toast').classList.add('show'); clearTimeout(toastT);
+    toastT = setTimeout(function(){ $('toast').classList.remove('show'); undo=null; }, 5000);
+  }
+
+  // Tap a picture = +1. It joins the plain (no request) line of that dish.
+  function addDish(id, notes){
+    notes = notes || [];
+    var key = notes.slice().sort().join(',');
+    var c = cart(openKey), line = c.filter(function(l){return l.d===id && l.notes.slice().sort().join(',')===key;})[0];
+    if(line) line.q++; else c.push({d:id, q:1, notes:notes.slice()});
+    beep(740);
+  }
+  function sendOrder(){
+    var k = openKey, c = cart(k); if(!c.length) return;
+    var n = qty(c), sentCart = c.slice();
+    var ids = S.update(function(s){
+      // Guests ordered more after asking for the bill: the bill is no longer final.
+      if(s.tables && s.tables[k]) delete s.tables[k].bill;
+      return c.map(function(l){
+        s.lines.push({id:++s.seq, t:k, d:l.d, q:l.q, notes:l.notes.slice(), st:'new', batch:null, at:Date.now()});
+        return s.seq;
+      });
+    });
+    carts[k] = []; openLine = -1; sheet = false;
+    localParcels = localParcels.filter(function(x){ return x!==k; });
+    beep(660); setTimeout(function(){beep(990);},150);
+    // Undo only takes back dishes the kitchen has not started yet.
+    toast('▶ 👨‍🍳 '+n+' sent', function(){
+      S.update(function(s){ s.lines = s.lines.filter(function(l){ return !(ids.indexOf(l.id)>-1 && l.st==='new'); }); });
+      if(!cart(k).length) carts[k] = sentCart;
+      render();
+    });
+    // Back to the tables so the waiter can go to the next table.
+    show(1);
+  }
+  function serve(id){
+    var line = state.lines.filter(function(l){return l.id===id;})[0]; if(!line) return;
+    S.update(function(s){ s.lines.forEach(function(l){ if(l.id===id) l.st='served'; }); });
+    beep(1320);
+    toast('🍽 ✓ '+S.tableLabel(line.t)+' · '+line.q+'× '+S.dish(line.d).e, function(){
+      S.update(function(s){ s.lines.forEach(function(l){ if(l.id===id && l.st==='served') l.st='ready'; }); });
+    });
+  }
+
+  document.addEventListener('click', function(e){
+    var b = e.target.closest('button'); if(!b || b.disabled) return;
+    var d = b.dataset;
+    if(b.id==='newParcel'){
+      var k = 'P' + S.update(function(s){ return s.parcelSeq++; });
+      localParcels.push(k); openTable(k); return;
+    }
+    if(d.t){
+      var ts = tState(d.t);
+      if(ts==='clean'){ markClean(d.t); return; }
+      openTable(d.t);
+      if(ts==='bill') openBill(d.t);   // 🧾 table: go straight to payment
+      return;
+    }
+    if(b.id==='home'){ show(1); return; }
+    // number pad
+    if(d.qd){ openQty(+d.qd, -1); return; }
+    if(d.qline!=null && openKey){ var ql = cart(openKey)[+d.qline]; if(ql) openQty(ql.d, +d.qline); return; }
+    if(qpad){
+      if(d.qclose){ qpad = null; renderQty(); return; }
+      if(d.qset){ qpad.v = d.qset; qpad.fresh = false; renderQty(); return; }
+      if(d.qkey!=null){
+        var k = d.qkey;
+        if(k==='C') qpad.v = '';
+        else if(k==='⌫') qpad.v = qpad.v.slice(0,-1);
+        else { if(qpad.fresh) qpad.v = ''; if(qpad.v.length<2) qpad.v = (qpad.v + k).replace(/^0+/,''); }
+        qpad.fresh = false; renderQty(); return;
+      }
+      if(d.qok){ applyQty(); return; }
+    }
+    // bill sheet
+    if(d.bill){ sheet=false; renderTicket(); openBill(openKey); return; }
+    if(d.billclose){ bill=null; renderBill(); return; }
+    if(d.mode && bill){ bill.mode=d.mode; bill.given=0; renderBill(); return; }
+    if(d.given && bill){ bill.given=+d.given; renderBill(); return; }
+    if(d.print && bill){ beep(880); toast('🖨 Bill printed'); return; }
+    if(d.paid && bill){ markPaid(); return; }
+    if(d.serve){ serve(+d.serve); return; }
+    if(d.cat){ cat=d.cat; query=''; $('find').value=''; renderCats(); renderDishes(); $('menu').scrollTop=0; return; }
+    if(d.d){ addDish(+d.d); renderOrder(+d.d); return; }
+    if(!openKey) return;
+    var c = cart(openKey);
+    if(d.again){
+      var src = state.lines.filter(function(l){return l.id===+d.again;})[0];
+      if(src){ addDish(src.d, src.notes); renderOrder(src.d); toast('+1 '+S.dish(src.d).e+' ✏'); }
+      return;
+    }
+    if(d.plus!=null){ c[+d.plus].q++; renderOrder(); return; }
+    if(d.minus!=null){
+      var i=+d.minus, l=c[i];
+      if(l.q>1){ l.q--; renderOrder(); return; }
+      var removed = c.splice(i,1)[0]; openLine=-1; renderOrder();
+      toast('🗑 '+S.dish(removed.d).e, function(){ c.splice(i,0,removed); render(); }); return;
+    }
+    if(d.note!=null){ openLine = openLine===+d.note ? -1 : +d.note; renderTicket(); return; }
+    if(d.nt){
+      var ln = c[+d.ln], at = ln.notes.indexOf(d.nt);
+      if(at>-1) ln.notes.splice(at,1);
+      else {
+        // Spicy / Extra spicy / Mild are one choice.
+        var heat = ['Spicy','Extra spicy','Mild'];
+        if(heat.indexOf(d.nt)>-1) ln.notes = ln.notes.filter(function(n){return heat.indexOf(n)<0;});
+        ln.notes.push(d.nt);
+      }
+      // Merge with an identical line so the kitchen gets one line per dish + request.
+      var key = function(x){ return x.d+'|'+x.notes.slice().sort().join(','); };
+      for(var j=0;j<c.length;j++){
+        if(j!==+d.ln && key(c[j])===key(ln)){ c[j].q += ln.q; c.splice(+d.ln,1); openLine = j>+d.ln ? j-1 : j; break; }
+      }
+      renderOrder(); return;
+    }
+    if(d.send){ sendOrder(); return; }
+    if(b.id==='seeTicket'){ sheet=true; renderTicket(); return; }
+    if(b.id==='tkClose'){ sheet=false; renderTicket(); return; }
+  });
+  $('find').addEventListener('input', function(){ query=this.value; renderCats(); renderDishes(); });
+  $('undo').addEventListener('click', function(){ if(undo){ undo(); undo=null; } $('toast').classList.remove('show'); });
+  $('reset').addEventListener('click', function(){ carts = {}; localParcels = []; bill = null; S.reset(); show(1); });
+  $('devices').addEventListener('click', function(e){
+    var b=e.target.closest('[data-dev]'); if(!b) return;
+    [].forEach.call(this.children,function(x){x.classList.toggle('on',x===b);});
+    $('stage').className='stage '+(b.dataset.dev==='auto'?'':b.dataset.dev);
+  });
+
+  // Live updates from the kitchen: ring when something becomes ready.
+  function readyIds(s){ var o={}; s.lines.forEach(function(l){ if(l.st==='ready') o[l.id]=1; }); return o; }
+  knownReady = readyIds(state);
+  S.subscribe(function(s){
+    state = s;
+    var now = readyIds(s), fresh = Object.keys(now).filter(function(id){ return !knownReady[id]; });
+    knownReady = now;
+    if(fresh.length){
+      beep(1040); setTimeout(function(){beep(1320);},180);
+      var l = s.lines.filter(function(x){ return x.id===+fresh[0]; })[0];
+      toast('🔔 '+S.tableLabel(l.t)+': '+l.q+'× '+S.dish(l.d).e+(fresh.length>1?'  +'+(fresh.length-1):''));
+    }
+    // Don't re-render the order screen under the waiter's finger for kitchen-only
+    // changes; the ticket part is cheap and safe to refresh.
+    if(openKey) renderTicket(); else renderTables();
+    renderBill();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
