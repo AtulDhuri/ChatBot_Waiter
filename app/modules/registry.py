@@ -101,6 +101,17 @@ def waiter_routers() -> list[APIRouter]:
     ]
 
 
+def rooms_routers() -> list[APIRouter]:
+    """Booking-level room-service food orders and separate food bills."""
+    from app.modules.rooms.order_routes import router as rooms_order_router
+    from app.routes import auth_routes
+
+    return [
+        auth_routes.staff_router,
+        rooms_order_router,
+    ]
+
+
 def combined_routers() -> list[APIRouter]:
     """All modules plus admin-only platform routes, for the existing deploy."""
     from app.routes import auth_routes, crawl_routes, staff_routes
@@ -110,6 +121,7 @@ def combined_routers() -> list[APIRouter]:
         kitchen_routers(),
         manager_routers(),
         waiter_routers(),
+        rooms_routers(),
         [auth_routes.admin_router, crawl_routes.router, staff_routes.router],
     ]
     seen: set[int] = set()

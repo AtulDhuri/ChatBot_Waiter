@@ -32,8 +32,9 @@ from app.schemas import (
     TableZone,
     MenuAvailabilityUpdate,
     MenuItemUpsert,
+    UpiInfo,
 )
-from app.services import billing, security
+from app.services import billing, payments, security
 
 router = APIRouter(prefix="/manager", tags=["manager"])
 
@@ -269,6 +270,26 @@ async def manager_orders_csv(
         iter([buf.getvalue()]),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+# ---- Receipt payment configuration ----------------------------------------
+
+@router.get("/payment-config", response_model=UpiInfo)
+async def manager_payment_config(
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Return the UPI payee stored on the restaurant row for receipts."""
+    rest = await _resolve_restaurant(db, restaurant, _principal)
+    vpa = str(rest.get("upi_vpa") or "").strip()
+    name = str(rest.get("upi_name") or "").strip()
+    return UpiInfo(
+        restaurant=restaurant,
+        upi_vpa=vpa or None,
+        upi_name=name or None,
+        configured=bool(vpa and name and payments.is_valid_vpa(vpa)),
     )
 
 

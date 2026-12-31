@@ -40,6 +40,6 @@ RUN npm ci --include=dev && npm run build && npm prune --production
 
 EXPOSE 8000
 
-# Select the deployable surface with DINEOS_MODULE=customer|kitchen|manager|waiter.
+# Select the deployable surface with DINEOS_MODULE=customer|kitchen|manager|waiter|rooms.
 # The default remains the combined app for the existing single-service deploy.
-CMD ["sh", "-c", "case \"${DINEOS_MODULE:-combined}\" in customer) target=\"app.modules.customer.app:app\" ;; kitchen) target=\"app.modules.kitchen.app:app\" ;; manager) target=\"app.modules.manager.app:app\" ;; waiter) target=\"app.modules.waiter.app:app\" ;; *) target=\"app.main:app\" ;; esac; exec uvicorn \"$target\" --host 0.0.0.0 --port \"${PORT:-8000}\""]
+CMD ["sh", "-c", "case \"${DINEOS_MODULE:-combined}\" in customer) target=\"app.modules.customer.app:app\" ;; kitchen) target=\"app.modules.kitchen.app:app\" ;; manager) target=\"app.modules.manager.app:app\" ;; waiter) target=\"app.modules.waiter.app:app\" ;; rooms) target=\"app.modules.rooms.app:app\" ;; *) target=\"app.main:app\" ;; esac; exec uvicorn \"$target\" --host 0.0.0.0 --port \"${PORT:-8000}\""]

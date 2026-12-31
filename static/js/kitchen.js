@@ -77,6 +77,15 @@
     return document.getElementById('restaurant').value.trim() || 'demo';
   }
 
+  // Preserve the restaurant slug when opening the Picture KOT in a new tab.
+  var pictureKotLink = document.getElementById('pictureKotLink');
+  if (pictureKotLink) {
+    var pictureSlug = new URLSearchParams(location.search).get('r');
+    if (pictureSlug) {
+      pictureKotLink.href = '/kitchen-kot.html?r=' + encodeURIComponent(pictureSlug);
+    }
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -214,8 +223,18 @@
     });
   }
 
-  function groupKey(o)   { return o.order_type === 'takeaway' ? '__takeaway__' : (o.table_number || '-'); }
-  function groupLabel(o) { return o.order_type === 'takeaway' ? '\uD83E\uDD61 Takeaway' : 'Table ' + o.table_number; }
+  function groupKey(o)   {
+    if (o.order_type === 'takeaway') return '__takeaway__';
+    if (o.order_type === 'room_service') return 'room:' + (o.booking_no || o.booking_id || o.table_number);
+    return o.table_number || '-';
+  }
+  function groupLabel(o) {
+    if (o.order_type === 'takeaway') return '\uD83E\uDD61 Takeaway';
+    if (o.order_type === 'room_service') {
+      return '🛏 ' + (o.booking_no || 'Room') + (o.room_number || o.table_number ? ' · Room ' + (o.room_number || o.table_number) : '');
+    }
+    return 'Table ' + o.table_number;
+  }
 
   // ── Notification integration ──────────────────────────────────────────────
   var _firstRender = true;
@@ -280,7 +299,7 @@
       "<div class='top'>" +
         "<span class='ono'>" + esc(o.order_no) + "</span>" +
         "<span class='badge " + o.order_type + "'>" +
-          (o.order_type === 'takeaway' ? '\uD83E\uDD61 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway') : 'Table ' + esc(o.table_number)) +
+          (o.order_type === 'takeaway' ? '\uD83E\uDD61 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway') : groupLabel(o)) +
         '</span>' +
         "<span class='order-pill order-st-" + esc(o.status) + "'>" +
           esc(ITEM_STATUS_LABEL[o.status] || o.status) + '</span>' +

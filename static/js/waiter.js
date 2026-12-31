@@ -248,16 +248,42 @@
   }
 
   /* ---------------- bill sheet ---------------- */
-  function drawUpiQr(uri){
+  function drawUpiQr(uri, total){
     var el = document.getElementById('waiterQr');
     if(!el || !window.QRCode) return;
-    el.innerHTML = '';
-    new window.QRCode(el, {
+    var level = window.QRCode.CorrectLevel.M;
+    var modules = 41;
+    try {
+      var probe = new window.QRCode(document.createElement('div'), {
+        text: uri,
+        width: 64,
+        height: 64,
+        correctLevel: level,
+      });
+      modules = probe._oQRCode.getModuleCount();
+    } catch (e) {}
+    var scale = Math.max(3, Math.floor(220 / modules));
+    var size = modules * scale;
+    var margin = scale * 4;
+    var holder = document.createElement('div');
+    new window.QRCode(holder, {
       text: uri,
-      width: 200,
-      height: 200,
-      correctLevel: window.QRCode.CorrectLevel.M,
+      width: size,
+      height: size,
+      correctLevel: level,
     });
+    var source = holder.querySelector('canvas');
+    if(!source) return;
+    var canvas = document.createElement('canvas');
+    canvas.width = size + margin * 2;
+    canvas.height = size + margin * 2;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, margin, margin);
+    el.innerHTML = '';
+    el.setAttribute('aria-label', 'UPI QR for ' + rs(total));
+    el.appendChild(canvas);
   }
   function cashChoices(total){
     var out = [total], up100 = Math.ceil(total/100)*100;
@@ -278,7 +304,7 @@
     var pay = '';
     if(bill.mode==='upi'){
       pay = b.upi_configured
-        ? '<div id="waiterQr" class="qr"></div><div style="font-weight:900;font-size:22px">📱 Scan ▶ '+rs(b.total)+'</div><div class="hint">UPI QR</div>'
+        ? '<div id="waiterQr" class="qr"></div><div style="font-weight:900;font-size:22px">📱 Scan ▶ '+rs(b.total)+'</div><div class="hint">UPI QR · amount included</div>'
         : '<div class="hint">UPI is not configured for this restaurant.</div>';
     }
     if(bill.mode==='cash'){
@@ -304,7 +330,7 @@
       '</div>'+
       '<div class="bs-foot"><button class="print" data-print="1">🖨 Print</button>'+
         '<button class="paid" data-paid="1"'+(ready?'':' disabled')+'>✅ Paid '+rs(b.total)+'</button></div>';
-    if(bill.mode==='upi' && b.upi_configured && b.upi_uri) drawUpiQr(b.upi_uri);
+    if(bill.mode==='upi' && b.upi_configured && b.upi_uri) drawUpiQr(b.upi_uri, b.total);
   }
   function openBill(k){
     if(billBusy[k]) return;

@@ -16,6 +16,7 @@
       <h2 id="formTitle">Add department</h2>
       <form id="deptForm">
         <label>Name <input id="name" maxlength="80" placeholder="Tandoor" required /></label>
+        <label>Icon <input id="icon" maxlength="16" placeholder="🔥" /></label>
         <label>Display order <input id="order" type="number" min="0" value="0" /></label>
         <div class="full">
           <button class="primary" type="submit" id="saveBtn">Add department</button>
@@ -28,7 +29,7 @@
       <h2>All departments</h2>
       <div class="table-wrap">
         <table class="table">
-          <thead><tr><th>ORDER</th><th>NAME</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+          <thead><tr><th>ORDER</th><th>ICON</th><th>NAME</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
           <tbody id="rows"></tbody>
         </table>
       </div>

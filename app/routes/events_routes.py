@@ -18,6 +18,7 @@ from app.db import repository as repo
 from app.db.database import session_scope
 from app.routes.deps import require_staff
 from app.services import sessions as sess
+from app.services import entitlements
 from app.services.realtime_hub import Matcher, hub
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -101,6 +102,8 @@ async def session_events(request: Request, session_id: str, device: str = ""):
 
     sid = str(row["id"])
     rid = _int(row["restaurant_id"])
+    async with session_scope() as db:
+        await entitlements.require_customer_access(db, rid)
 
     def match(table: str, record: Dict[str, Any]) -> bool:
         if table == "orders":

@@ -192,4 +192,8 @@ button.mark-unpaid { background: #0f172a; color: #fcd34d; border: 1px solid #924
 #receipt th.n, #receipt td.n { text-align: right; }
 #receipt .r-total { font-weight: 700; font-size: 15px; }
 #receipt .r-small { font-size: 11px; }
+#receipt .r-qr { margin: 8px auto 4px; text-align: center; }
+#receipt #receiptQr { display: inline-block; background: #fff; }
+#receipt .r-qr canvas { display: block; max-width: 100%; height: auto; }
+#receipt .r-qr-label { margin-top: 3px; font-size: 11px; font-weight: 700; }
 @page { margin: 0; }

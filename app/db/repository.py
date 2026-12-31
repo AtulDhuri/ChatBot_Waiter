@@ -1097,9 +1097,22 @@ async def get_order_items_by_status(
                        oi.cancelled_at, oi.cancelled_by, oi.cancel_reason,
                        oi.created_at, oi.updated_at, oi.serve_order,
                        o.order_no, o.table_number, o.order_type,
-                       o.customer_name, o.session_id
+                       o.customer_name, o.session_id,
+                       o.booking_id, o.room_number, rb.booking_no,
+                       COALESCE(NULLIF(btrim(mi.department), ''),
+                                NULLIF(btrim(mi.category), ''), 'General') AS department,
+                       COALESCE(NULLIF(btrim(mi.category), ''), 'General') AS category
                 FROM order_items oi
                 JOIN orders o ON o.id = oi.order_id
+                LEFT JOIN room_bookings rb ON rb.id = o.booking_id
+                LEFT JOIN LATERAL (
+                    SELECT m.department, m.category
+                    FROM menu_items m
+                    WHERE m.restaurant_id = oi.restaurant_id
+                      AND (m.id = oi.menu_item_id OR lower(m.name) = lower(oi.name))
+                    ORDER BY (m.id = oi.menu_item_id) DESC NULLS LAST
+                    LIMIT 1
+                ) mi ON true
                 WHERE oi.restaurant_id = :rid
                   AND oi.status IN ({', '.join(keys)})
                 ORDER BY oi.created_at ASC, oi.serve_order ASC NULLS LAST
@@ -2618,7 +2631,7 @@ async def get_order_items_for_orders(
 
 # ---- Departments (master data) ------------------------------------------
 
-_DEPT_COLS = "id, restaurant_id, name, display_order, is_active, created_at"
+_DEPT_COLS = "id, restaurant_id, name, display_order, is_active, created_at, icon"
 
 
 async def list_departments(
@@ -2638,15 +2651,19 @@ async def list_departments(
 
 
 async def create_department(
-    session: AsyncSession, restaurant_id: int, name: str, display_order: int
+    session: AsyncSession,
+    restaurant_id: int,
+    name: str,
+    display_order: int,
+    icon: str = "",
 ) -> Dict[str, Any]:
     row = (
         await session.execute(
             text(
-                f"INSERT INTO departments (restaurant_id, name, display_order) "
-                f"VALUES (:rid, :name, :ord) RETURNING {_DEPT_COLS}"
+                f"INSERT INTO departments (restaurant_id, name, display_order, icon) "
+                f"VALUES (:rid, :name, :ord, :icon) RETURNING {_DEPT_COLS}"
             ),
-            {"rid": restaurant_id, "name": name, "ord": display_order},
+            {"rid": restaurant_id, "name": name, "ord": display_order, "icon": icon},
         )
     ).mappings().first()
     return dict(row)
@@ -2658,14 +2675,21 @@ async def update_department(
     dept_id: int,
     name: str,
     display_order: int,
+    icon: str = "",
 ) -> Optional[Dict[str, Any]]:
     row = (
         await session.execute(
             text(
-                f"UPDATE departments SET name = :name, display_order = :ord "
+                f"UPDATE departments SET name = :name, display_order = :ord, icon = :icon "
                 f"WHERE id = :id AND restaurant_id = :rid RETURNING {_DEPT_COLS}"
             ),
-            {"id": dept_id, "rid": restaurant_id, "name": name, "ord": display_order},
+            {
+                "id": dept_id,
+                "rid": restaurant_id,
+                "name": name,
+                "ord": display_order,
+                "icon": icon,
+            },
         )
     ).mappings().first()
     return dict(row) if row else None

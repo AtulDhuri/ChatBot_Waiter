@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import repository as repo
@@ -31,6 +32,7 @@ from app.schemas import (
 )
 from app.services import billing
 from app.services.auth import audit
+from app.services.department_icons import icon_for_department
 from app.services.payment_modes import is_postpaid
 
 router = APIRouter(tags=["kitchen-orders"])
@@ -269,6 +271,46 @@ async def close_table(
     return CloseTableResponse(table_number=body.table_number, closed=n)
 
 
+@router.get("/kitchen/departments")
+async def kitchen_departments(
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Department names and icons for the picture KOT tiles."""
+    rid = int(_principal["outletId"])
+    rows = await repo.list_departments(db, rid, include_inactive=False)
+    departments = [
+        {
+            "name": row["name"],
+            "icon": row.get("icon") or icon_for_department(row["name"]),
+        }
+        for row in rows
+    ]
+    seen = {row["name"] for row in departments}
+    # Departments that exist only on menu items still get a tile.
+    active_items = await repo.get_order_items_by_status(
+        db, rid, repo.KITCHEN_ACTIVE_ITEM_STATUSES
+    )
+    for item in active_items:
+        name = item.get("department") or "General"
+        if name not in seen:
+            seen.add(name)
+            departments.append({"name": name, "icon": icon_for_department(name)})
+    menu_departments = (await db.execute(
+        text(
+            "SELECT DISTINCT COALESCE(NULLIF(btrim(department), ''), "
+            "NULLIF(btrim(category), ''), 'General') AS name "
+            "FROM menu_items WHERE restaurant_id = :rid ORDER BY name"
+        ),
+        {"rid": rid},
+    )).scalars().all()
+    for name in menu_departments:
+        if name not in seen:
+            seen.add(name)
+            departments.append({"name": name, "icon": icon_for_department(name)})
+    return {"departments": departments}
+
+
 @router.get("/kitchen/items", response_model=List[Dict[str, Any]])
 async def kitchen_items(
     restaurant: str = "demo",
@@ -284,9 +326,12 @@ async def kitchen_items(
         return []
     if not tenant_matches(_principal, rest["id"]):
         raise HTTPException(status_code=403, detail="Outlet is outside your tenant.")
-    return await repo.get_order_items_by_status(
+    rows = await repo.get_order_items_by_status(
         db, rest["id"], repo.KITCHEN_ACTIVE_ITEM_STATUSES
     )
+    for row in rows:
+        row["department_icon"] = icon_for_department(row.get("department"))
+    return rows
 
 
 @router.get("/kitchen/production", response_model=Dict[str, Any])

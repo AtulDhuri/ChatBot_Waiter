@@ -14,6 +14,7 @@ from app.routes.deps import get_db, tenant_matches
 from app.services.auth import decode_token, token_from_request
 from app.schemas import MenuItem, MenuResponse
 from app.services import pricing, sessions as sess
+from app.services import entitlements
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 
@@ -64,6 +65,10 @@ async def get_menu(
         principal = decode_token(admin_token)
         if not tenant_matches(principal, rest["id"]):
             raise HTTPException(status_code=403, detail="Outlet is outside your tenant.")
+    else:
+        # Anonymous QR menu or customer session: both require the Customer
+        # and Kitchen modules.
+        await entitlements.require_customer_access(db, int(rest["id"]))
 
     # Zone: reuse the already-loaded session row when we have it, else resolve
     # from the token (slug path with a session_id), else base pricing.

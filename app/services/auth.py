@@ -71,11 +71,48 @@ def decode_token(token: str) -> dict[str, Any]:
         raise HTTPException(status_code=401, detail="Invalid authentication token.") from exc
 
 
+def _is_waiter_path(path: str) -> bool:
+    return (
+        path == "/waiter" or path == "/waiter.html" or path.startswith("/waiter/")
+        or path == "/rooms" or path == "/rooms.html" or path.startswith("/rooms/")
+    )
+
+
+def _is_waiter_request(request: Request) -> bool:
+    """True for waiter pages/APIs, including identity calls made by them."""
+    if _is_waiter_path(request.url.path):
+        return True
+    if request.url.path not in {"/auth/me", "/auth/logout"}:
+        return False
+    from urllib.parse import urlsplit
+
+    try:
+        referer_path = urlsplit(request.headers.get("referer", "")).path
+    except ValueError:
+        return False
+    return _is_waiter_path(referer_path)
+
+
+def waiter_cookie_name() -> str:
+    """Separate cookie so another portal login cannot replace a waiter session."""
+    return settings.auth_cookie_name + "_waiter"
+
+
+def auth_cookie_name_for_request(request: Request) -> str:
+    return waiter_cookie_name() if _is_waiter_request(request) else settings.auth_cookie_name
+
+
 def token_from_request(request: Request) -> Optional[str]:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    return request.cookies.get(settings.auth_cookie_name)
+    cookie_name = auth_cookie_name_for_request(request)
+    token = request.cookies.get(cookie_name)
+    if token is None and cookie_name != settings.auth_cookie_name:
+        # Managers/admins may still use the waiter surface through the shared
+        # staff cookie when they have not created a separate waiter session.
+        token = request.cookies.get(settings.auth_cookie_name)
+    return token
 
 
 async def audit(db: AsyncSession, event_type: str, *, user_id: Optional[int] = None, tenant_id: Optional[int] = None, detail: Optional[dict] = None, request: Optional[Request] = None) -> None:

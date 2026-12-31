@@ -65,7 +65,7 @@
       .then(function (d) {
         // No active plan / expired: always land on the subscription page.
         var blocked = d.subscriptionStatus === 'NO_PLAN' || d.subscriptionStatus === 'EXPIRED';
-        var next = query.get('next');
+        var next = d.role === 'kitchen' ? '' : query.get('next');
         location.href = withPlan((blocked ? d.redirect : (next || d.redirect)) || '/admin.html');
       })
       .catch(function (error) { setMessage('loginMessage', error.message); button.disabled = false; });

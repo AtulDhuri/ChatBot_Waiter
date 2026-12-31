@@ -22,6 +22,7 @@ from app.config import settings
 from app.routes.deps import get_db, require_staff_allow_expired
 from app.services import subscription as svc
 from app.services import subscription_billing as billing
+from app.services import entitlements
 from app.services.auth import audit
 
 logger = logging.getLogger("waiter.billing")
@@ -46,6 +47,7 @@ async def my_subscription(
     return {
         **state.to_dict(),
         "availablePlans": await svc.list_plans(db),
+        "modules": await entitlements.enabled_modules(db, int(principal["tenantId"])),
         "history": await svc.get_history(db, int(principal["tenantId"]), limit=20),
     }
 
@@ -58,6 +60,24 @@ async def subscription_plans(
     if principal.get("role") not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="Manager access required.")
     return {"plans": await svc.list_plans(db)}
+
+
+@router.get("/subscription/modules")
+async def subscription_modules(
+    principal: Dict[str, Any] = Depends(require_staff_allow_expired),
+    db: AsyncSession = Depends(get_db),
+):
+    if principal.get("role") not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="Manager access required.")
+    tenant_id = int(principal["tenantId"])
+    return {
+        "enabled": await entitlements.enabled_modules(db, tenant_id),
+        "modules": await entitlements.module_catalog(db),
+        "dependencies": {
+            child: sorted(parents)
+            for child, parents in entitlements.MODULE_DEPENDENCIES.items()
+        },
+    }
 
 
 class CheckoutIn(BaseModel):
@@ -211,6 +231,47 @@ class RenewIn(BaseModel):
 class GraceIn(BaseModel):
     # null clears the override and falls back to SUBSCRIPTION_GRACE_DAYS.
     graceDays: Optional[int] = Field(default=None, ge=0, le=60)
+
+
+class ModulesIn(BaseModel):
+    enabled: list[str] = Field(default_factory=list)
+
+
+@router.get("/platform/tenants/{tenant_id}/modules")
+async def platform_get_modules(
+    tenant_id: int, _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+):
+    state = await svc.get_state(db, tenant_id, use_cache=False)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Tenant not found.")
+    return {
+        "enabled": await entitlements.enabled_modules(db, tenant_id),
+        "modules": await entitlements.module_catalog(db),
+        "dependencies": {
+            child: sorted(parents)
+            for child, parents in entitlements.MODULE_DEPENDENCIES.items()
+        },
+    }
+
+
+@router.put("/platform/tenants/{tenant_id}/modules")
+async def platform_set_modules(
+    tenant_id: int, body: ModulesIn,
+    actor: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+):
+    state = await svc.get_state(db, tenant_id, use_cache=False)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Tenant not found.")
+    try:
+        values = await entitlements.set_modules(db, tenant_id, body.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    await audit(db, "MODULES_UPDATED", tenant_id=tenant_id,
+                detail={"enabled": [k for k, v in values.items() if v], "by": actor})
+    return {
+        "enabled": [code for code in entitlements.MODULE_CODES if values.get(code)],
+        "modules": await entitlements.module_catalog(db),
+    }
 
 
 @router.get("/platform/tenants/{tenant_id}/subscription")

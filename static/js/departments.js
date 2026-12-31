@@ -29,12 +29,12 @@
 
   function render() {
     $('rows').innerHTML = cache.length ? cache.map(function (d) {
-      return '<tr><td>' + d.display_order + '</td><td>' + esc(d.name) + '</td><td>' +
+      return '<tr><td>' + d.display_order + '</td><td style="font-size:24px">' + esc(d.icon || '🍽️') + '</td><td>' + esc(d.name) + '</td><td>' +
         (d.is_active ? 'Active' : 'Disabled') + '</td><td>' +
         '<button class="small" data-edit="' + d.id + '">Edit</button> ' +
         '<button class="small" data-toggle="' + d.id + '">' + (d.is_active ? 'Disable' : 'Enable') + '</button>' +
         '</td></tr>';
-    }).join('') : '<tr><td colspan="4">No departments yet.</td></tr>';
+    }).join('') : '<tr><td colspan="5">No departments yet.</td></tr>';
   }
 
   function load() {
@@ -63,6 +63,7 @@
       editingId = id;
       $('name').value = dept.name;
       $('order').value = dept.display_order;
+      $('icon').value = dept.icon || '';
       $('formTitle').textContent = 'Edit department';
       $('saveBtn').textContent = 'Save changes';
       $('cancelBtn').hidden = false;
@@ -82,6 +83,7 @@
       restaurant: slug,
       name: $('name').value.trim(),
       display_order: parseInt($('order').value, 10) || 0,
+      icon: $('icon').value.trim(),
     };
     var req = editingId
       ? api('/departments/' + editingId, 'PUT', body)

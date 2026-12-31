@@ -9,6 +9,7 @@
   var receiptEl = document.getElementById('receipt');
   var ORDERS    = {};
   var RECEIPT_CFG = {};
+  var UPI_CFG   = {};
   var _lastSig    = null;
 
   // Realtime state
@@ -140,6 +141,58 @@
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (cfg) { RECEIPT_CFG = cfg || {}; return RECEIPT_CFG; })
       .catch(function () { RECEIPT_CFG = {}; return RECEIPT_CFG; });
+  }
+
+  function fetchUpiCfg() {
+    return sfetch('/manager/payment-config?restaurant=' + encodeURIComponent(restaurant()))
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (cfg) { UPI_CFG = cfg || {}; return UPI_CFG; })
+      .catch(function () { UPI_CFG = {}; return UPI_CFG; });
+  }
+
+  function renderQr(el, uri, target) {
+    if (!el || !window.QRCode) return;
+    var level = window.QRCode.CorrectLevel.M;
+    var modules = 41;
+    try {
+      var probe = new window.QRCode(document.createElement('div'), {
+        text: uri,
+        width: 64,
+        height: 64,
+        correctLevel: level,
+      });
+      modules = probe._oQRCode.getModuleCount();
+    } catch (e) {}
+    var scale = Math.max(3, Math.floor(target / modules));
+    var size = modules * scale;
+    var margin = scale * 4;
+    var holder = document.createElement('div');
+    new window.QRCode(holder, {
+      text: uri,
+      width: size,
+      height: size,
+      correctLevel: level,
+    });
+    var source = holder.querySelector('canvas');
+    if (!source) return;
+    var canvas = document.createElement('canvas');
+    canvas.width = size + margin * 2;
+    canvas.height = size + margin * 2;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, margin, margin);
+    el.innerHTML = '';
+    el.appendChild(canvas);
+  }
+
+  function upiUri(amount) {
+    if (!UPI_CFG.configured || !(Number(amount) > 0)) return '';
+    var enc = function (value) { return encodeURIComponent(String(value || '')); };
+    var vpa = enc(UPI_CFG.upi_vpa).replace(/%40/g, '@');
+    var name = enc(UPI_CFG.upi_name);
+    return 'upi://pay?pa=' + vpa + '&pn=' + name +
+      '&am=' + Number(amount).toFixed(2) + '&cu=INR';
   }
 
   function openReceiptSettings() {
@@ -658,6 +711,7 @@
     var who = o.order_type === 'takeaway'
       ? ('Takeaway' + (o.customer_name ? ' \xB7 ' + esc(o.customer_name) : ''))
       : ('Tbl: ' + esc(o.table_number));
+    var qrUri = upiUri(o.total);
     receiptEl.innerHTML =
       header +
       "<hr class='r-sep'/><div class='r-center'>*** TAX INVOICE ***</div><hr class='r-sep'/>" +
@@ -670,14 +724,23 @@
       totalsHtml +
       "<hr class='r-sep'/>" +
       "<div class='r-total'>" + (split ? 'GRAND TOTAL' : 'TOTAL') + " =&gt; RS. " + num(o.total) + '</div>' +
+      (qrUri
+        ? "<div class='r-qr'><div id='receiptQr'></div><div class='r-qr-label'>Scan to pay RS. " + num(o.total) + '</div></div>'
+        : '') +
       (cfg.gstin ? "<div class='r-small'>GSTIN: " + esc(cfg.gstin) + '</div>' : '') +
       "<div class='r-center' style='margin-top:6px'>***** " + esc(cfg.footer || 'Thank You') + ' *****</div>';
-    window.print();
+    if (qrUri && window.QRCode) {
+      try {
+        renderQr(document.getElementById('receiptQr'), qrUri, 180);
+      } catch (e) { /* print the receipt even if the QR cannot render */ }
+    }
+    setTimeout(function () { window.print(); }, 150);
   }
 
   // ── Load & quiet refresh ──────────────────────────────────────────────────
   function load() {
     fetchReceiptCfg();
+    fetchUpiCfg();
     sfetch('/manager/orders?' + query())
       .then(function (r) { if (!r.ok) throw new Error('Load failed (' + r.status + ')'); return r.json(); })
       .then(function (data) {

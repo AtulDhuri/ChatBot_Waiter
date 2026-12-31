@@ -1,0 +1,164 @@
+﻿/* ── Production view (read-only) ──────────────────────────────────────── */
+.production { padding: 16px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; }
+.production .empty { grid-column: 1 / -1; }
+.prod-dept { background: #0b0e12; border: 1px solid rgba(255,255,255,.10); border-radius: 12px; padding: 12px 14px; }
+.prod-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,.10); }
+.prod-head h2 { font-size: 16px; margin: 0; }
+.prod-head .count { font-size: 12px; color: #8591a0; background: rgba(255,255,255,.06); padding: 2px 8px; border-radius: 20px; }
+.prod-item { border-bottom: 1px solid rgba(255,255,255,.05); }
+.prod-item:last-child { border-bottom: none; }
+header .prod-row, .prod-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 0;
+  background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.prod-caret { color: #8591a0; width: 14px; }
+.prod-name { font-size: 16px; font-weight: 600; flex: 1; }
+.prod-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.prod-line .prod-row { flex: 1 1 160px; width: auto; }
+.prod-counts { display: inline-flex; gap: 14px; font-size: 14px; color: #8591a0; }
+.prod-count b { font-size: 22px; font-weight: 800; margin-left: 2px; }
+.prod-count.pend b { color: #f0b429; }
+.prod-count.ready b { color: #7fd1a0; }
+.prod-act { display: inline-flex; gap: 6px; align-items: center; }
+.prod-act input { width: 64px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: #1b2129; color: #eceff3; font-size: 14px; }
+.prod-act button { padding: 6px 12px; border-radius: 8px; border: none; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.prod-act .prod-mark { background: #2e9e5b; }
+.prod-act .prod-undo { background: #3a424d; }
+.prod-act button:disabled { opacity: .5; cursor: default; }
+.prod-detail { padding: 0 0 8px 24px; }
+.prod-sum { font-size: 13px; color: #8591a0; padding: 2px 0 6px; }
+.prod-sub { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; padding: 4px 0; font-size: 14px; color: #c3cbd5; }
+.prod-sub-qty { font-weight: 700; color: #eceff3; }
+.prod-sub-age { min-width: 96px; text-align: right; }
+.prod-sub-ono { color: #8591a0; font-size: 12px; margin-left: 6px; }
+.prod-name { display: flex; flex-direction: column; }
+.prod-oldest { font-size: 12px; font-weight: 400; color: #8591a0; margin-top: 2px; }
+.age-green  { color: #7fd1a0; }
+.age-yellow { color: #f0b429; }
+.age-red    { color: #ff6b6b; }
+.age-green b, .age-yellow b, .age-red b { font-weight: 800; }
+.prod-qty { font-size: 26px; font-weight: 800; color: #7fd1a0; min-width: 36px; text-align: right; }
+
+/* Production dashboard: one card per active department */
+.prod-tile {
+  display: flex; flex-direction: column; gap: 6px; width: 100%;
+  padding: 14px 16px; border-radius: 12px; cursor: pointer; text-align: left;
+  background: #0b0e12; border: 1px solid rgba(255,255,255,.14); border-left: 4px solid #f0b429;
+  color: #eceff3; font: inherit; font-family: ui-monospace, Consolas, monospace;
+}
+.prod-tile:hover, .prod-tile:focus-visible { border-color: rgba(255,255,255,.35); border-left-color: #f0b429; outline: none; }
+.prod-tile-row { display: flex; justify-content: space-between; font-size: 16px; color: #c3cbd5; }
+.prod-tile-head { font-size: 19px; font-weight: 800; color: #eceff3; }
+.prod-tile-row b { font-weight: 800; }
+
+/* Department detail table:  Item | P | PR | OLDEST */
+.production.prod-detail-mode { grid-template-columns: 1fr; max-width: 760px; }
+.prod-dept-detail { font-family: ui-monospace, Consolas, monospace; border-top: 2px solid rgba(255,255,255,.35); border-bottom: 2px solid rgba(255,255,255,.35); }
+.prod-back { background: #3a424d; color: #fff; border: none; border-radius: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; font-family: inherit; }
+.prod-detail-title { font-size: 20px; font-weight: 800; margin: 14px 0 10px; letter-spacing: .5px; }
+.prod-table-head, .prod-row.prod-table-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 56px 56px 130px; gap: 12px; align-items: center;
+}
+.prod-table-head { font-size: 14px; color: #8591a0; padding: 4px 0 8px; border-bottom: 1px solid rgba(255,255,255,.10); }
+.prod-row.prod-table-row { padding: 12px 0; font-family: inherit; font-size: 17px; }
+.prod-c-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prod-c-num { text-align: right; font-weight: 700; }
+.prod-c-old { text-align: left; padding-left: 12px; }
+.prod-table-row .prod-p  { color: #f0b429; }
+.prod-table-row .prod-pr { color: #6cb6ff; }
+.prod-detail .prod-act { padding-top: 6px; }
+.prod-act-label { font-size: 13px; color: #8591a0; }
+
+/* One-tap Ready (item row + card) */
+.item-quick-ready { background: #2e9e5b !important; color: #fff; }
+.actions .b-ready-all { background: #2e9e5b; color: #fff; }
+
+/* ── Voice input (Phase 1: push-to-talk transcription) ─────────────────────
+   Mic sits bottom-left so it never covers the notification toasts
+   (bottom-right). Body gets bottom padding so the last cards stay visible. */
+body.has-voice-mic { padding-bottom: 104px; }
+.voice-mic {
+  position: fixed; left: 20px; bottom: 20px; z-index: 900;
+  width: 76px; height: 76px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: #2e6cf0; color: #fff; border: 3px solid rgba(255,255,255,.18);
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: pointer;
+  font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+}
+.voice-mic-icon { font-size: 28px; line-height: 1; }
+.voice-mic-label { font-size: 12px; font-weight: 800; letter-spacing: .4px; }
+.voice-mic:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+.voice-mic.is-listening { background: #dc2626; animation: voice-pulse 1.2s ease-in-out infinite; }
+.voice-mic.is-processing { background: #475569; cursor: wait; }
+.voice-mic:disabled { opacity: .85; }
+@keyframes voice-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,.55), 0 6px 18px rgba(0,0,0,.45); }
+  50% { box-shadow: 0 0 0 14px rgba(220,38,38,0), 0 6px 18px rgba(0,0,0,.45); }
+}
+@media (prefers-reduced-motion: reduce) { .voice-mic.is-listening { animation: none; } }
+
+.voice-panel {
+  position: fixed; left: 108px; bottom: 20px; z-index: 901;
+  width: min(420px, calc(100vw - 128px));
+  background: #111827; border: 1px solid rgba(255,255,255,.16); border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.voice-panel[hidden] { display: none; }
+.voice-panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+.voice-panel-title { font-size: 12px; font-weight: 800; letter-spacing: 1px; color: #8591a0; }
+.voice-timer { font-size: 14px; font-weight: 700; color: #fca5a5; font-variant-numeric: tabular-nums; }
+.voice-status { font-size: 15px; color: #cbd5e1; }
+.voice-panel.is-error .voice-status { color: #fca5a5; }
+.voice-text { font-size: 22px; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-text[hidden] { display: none; }
+.voice-debug { font-size: 11px; color: #64748b; font-family: ui-monospace, Consolas, monospace; }
+.voice-debug[hidden] { display: none; }
+.voice-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.voice-btn {
+  min-height: 44px; min-width: 96px; padding: 8px 16px; border-radius: 8px; border: none;
+  font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit;
+  background: #334155; color: #fff; touch-action: manipulation;
+}
+.voice-btn[hidden] { display: none; }
+.voice-retry { background: #2e6cf0; }
+.voice-cancel { background: #7f1d1d; }
+
+@media (max-width: 520px) {
+  .voice-mic { left: 14px; bottom: 14px; width: 68px; height: 68px; }
+  /* Size by vw, not left+right: other page elements can make the layout
+     wider than the screen on phones, and right:10px would follow that. */
+  .voice-panel { left: 10px; right: auto; width: calc(100vw - 20px); bottom: 94px; }
+  body.has-voice-mic { padding-bottom: 96px; }
+}
+
+/* ── Voice command (Phase 2: what was understood; display only) ──────────── */
+.voice-text { font-size: 18px; }
+.voice-cmd { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid rgba(255,255,255,.10); padding-top: 8px; }
+.voice-cmd[hidden] { display: none; }
+.voice-cmd-label { font-size: 13px; color: #8591a0; }
+.voice-cmd-rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 18px; }
+.voice-cmd-rows dt { color: #94a3b8; }
+.voice-cmd-rows dd { margin: 0; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-cmd-msg { font-size: 17px; font-weight: 700; color: #fde68a; }
+.voice-cmd-hint { font-size: 14px; color: #cbd5e1; }
+.voice-cmd-status { font-size: 14px; font-weight: 800; }
+.voice-cmd-status.is-valid { color: #4ade80; }
+.voice-cmd-status.is-ambiguous { color: #fbbf24; }
+.voice-cmd-status.is-invalid, .voice-cmd-status.is-unsupported { color: #f87171; }
+
+/* ── Voice KOT confirmation (Phase 3) ────────────────────────────────────── */
+.voice-confirm-dish { font-size: 24px; font-weight: 800; color: #f8fafc; word-break: break-word; }
+.voice-transition { font-size: 20px; font-weight: 800; color: #93c5fd; letter-spacing: .3px; }
+.voice-cmd-msg.is-warn { color: #fbbf24; }
+.voice-confirm, .voice-reject { min-height: 56px; min-width: 132px; font-size: 18px; font-weight: 800; letter-spacing: .5px; }
+.voice-confirm { background: #16a34a; }
+.voice-confirm:disabled { background: #475569; cursor: wait; }
+.voice-reject { background: #7f1d1d; }
+.voice-check { background: #b45309; min-height: 52px; }
+.voice-outcome { font-size: 20px; font-weight: 800; }
+.voice-outcome.is-done { color: #4ade80; }
+.voice-outcome.is-error { color: #fca5a5; }
+.voice-outcome.is-uncertain { color: #fbbf24; font-size: 17px; }
+.voice-panel.is-done { border-color: rgba(74,222,128,.55); }

@@ -345,8 +345,6 @@ async def waiter_bootstrap(
             for line in table_lines
         ])
         total = float(summary["total"])
-        label = key[1:] if key.startswith("D") else "Parcel " + key[1:]
-        note = f"{label} - {payee_name}"
         bills[key] = {
             "sub": summary["subtotal"],
             "cgst": round(summary["tax"] / 2, 2),
@@ -358,7 +356,6 @@ async def waiter_bootstrap(
                     payee_vpa=vpa,
                     payee_name=payee_name,
                     amount=total,
-                    note=note,
                     currency=settings.upi_currency,
                 )
                 if upi_configured and total > 0

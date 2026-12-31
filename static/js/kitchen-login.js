@@ -18,7 +18,7 @@
       }),
     })
       .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.detail || 'Login failed'); return d; }); })
-      .then(function (d) { location.href = d.redirect || '/kitchen.html'; })
+      .then(function (d) { location.href = d.redirect || '/kitchen-kot.html'; })
       .catch(function (x) { error.textContent = x.message; button.disabled = false; });
   };
 }());

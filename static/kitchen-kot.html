@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineOS — Picture KOT</title>
+<link rel="stylesheet" href="/css/kitchen-production.css" />
+<link rel="stylesheet" href="/css/notify.css" />
+<style>
+  :root{
+    --wait:#2563eb; --wait-bg:#dbeafe; --cook:#ea580c; --cook-bg:#ffedd5; --ready:#16a34a; --ready-bg:#dcfce7;
+    --late:#dc2626; --late-bg:#fee2e2; --hurry:#ca8a04; --hurry-bg:#fef9c3; --ink:#111827; --grey:#6b7280;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Segoe UI",system-ui,Arial,sans-serif;background:#d1d5db;color:var(--ink)}
+  button{font:inherit;cursor:pointer;border:0;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  button:focus-visible{outline:5px solid #facc15;outline-offset:2px}
+
+  /* demo bar: not part of the product */
+  .demo{background:#fff;padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:15px}
+  .demo .grp{display:flex;background:#f3f4f6;border-radius:10px;padding:3px}
+  .demo .grp button{background:transparent;padding:7px 12px;border-radius:8px;font-weight:700}
+  .demo .grp button.on{background:#111827;color:#fff}
+  .demo .t{background:#e5e7eb;padding:8px 14px;border-radius:10px;font-weight:800}
+  .demo .sp{flex:1}
+
+  .stage{padding:14px}
+  .app{container-type:inline-size;container-name:kot;background:#f3f4f6;margin:0 auto;max-width:1440px;border-radius:12px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,.2);min-height:600px;position:relative}
+  .stage.tablet .app{max-width:834px;height:min(1112px,calc(100vh - 110px));overflow:auto;border:10px solid #111827;border-radius:30px}
+  .stage.mobile .app{max-width:390px;height:min(844px,calc(100vh - 110px));overflow:auto;border:10px solid #111827;border-radius:36px}
+
+  /* header */
+  .top{background:#111827;color:#fff;display:flex;align-items:center;gap:14px;padding:10px 16px;position:sticky;top:0;z-index:5;min-height:76px}
+  .home{background:#374151;border-radius:16px;width:64px;height:56px;font-size:30px;color:#fff;flex:none}
+  .title{font-size:30px;font-weight:800;flex:1;display:flex;align-items:center;gap:10px;min-width:0}
+  .title .e{font-size:42px}
+  .title small{font-size:20px;font-weight:600;color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flow{display:flex;align-items:center;gap:4px;font-size:30px}
+  .flow i{font-style:normal;color:#6b7280;font-size:20px}
+  .flow span{width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .flow .a{background:var(--wait)} .flow .b{background:var(--cook)} .flow .c{background:var(--ready)} .flow .d{background:#4b5563}
+
+  .view{display:none;padding:16px}
+  .view.on{display:block}
+
+  /* PAGE 1: one picture box per kitchen section */
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .tile{background:#fff;border:6px solid var(--ready);border-radius:24px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:4px;position:relative;transition:transform .1s}
+  .tile:active{transform:scale(.97)}
+  .tile.hurry{border-color:var(--hurry)} .tile.late{border-color:var(--late);animation:pulse 1.2s infinite}
+  .tile .e{font-size:76px;line-height:1.1}
+  .tile .n{font-size:72px;font-weight:900;line-height:1}
+  .tile .nm{font-size:18px;color:var(--grey);font-weight:700}
+  .tile .bell{position:absolute;top:10px;right:10px;background:var(--ready);color:#fff;border-radius:999px;padding:4px 12px;font-size:24px;font-weight:900}
+  .tile.zero{background:#e5e7eb;border:6px dashed #9ca3af;cursor:default}
+  .tile.zero .e{filter:grayscale(1);opacity:.5}
+  .tile.zero .n{font-size:56px}
+  @keyframes pulse{50%{box-shadow:0 0 0 8px rgba(220,38,38,.3)}}
+  .tile.flash{animation:flash 1s ease 3}
+  @keyframes flash{50%{box-shadow:0 0 0 10px rgba(37,99,235,.45)}}
+
+  /* embedded in kot-demo.html: no demo bar, no device frame */
+  body.embed{background:#f3f4f6}
+  body.embed .demo{display:none}
+  body.embed .stage{padding:0}
+  body.embed .app{max-width:none;border-radius:0;box-shadow:none;min-height:100vh}
+
+  /* PAGE 2: three picture columns: wait -> cooking -> ready */
+  .board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start}
+  .col{border-radius:22px;padding:10px;min-height:300px}
+  .col.new{background:var(--wait-bg)} .col.cook{background:var(--cook-bg)} .col.ready{background:var(--ready-bg)}
+  .colhead{display:flex;align-items:center;justify-content:center;gap:12px;font-size:44px;font-weight:900;padding:6px 0 12px}
+  .colhead b{min-width:64px;height:64px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:36px}
+  .new .colhead b{background:var(--wait)} .cook .colhead b{background:var(--cook)} .ready .colhead b{background:var(--ready)}
+  .tabs{display:none}
+
+  .card{width:100%;text-align:left;background:#fff;border-radius:20px;margin-bottom:12px;overflow:hidden;display:block;box-shadow:0 3px 0 rgba(0,0,0,.12);border:5px solid transparent;transition:opacity .3s, transform .3s;position:relative}
+  .card.hurry{border-color:var(--hurry)} .card.late{border-color:var(--late);animation:pulse 1.2s infinite}
+  .card.pop{animation:pop .5s ease} @keyframes pop{from{transform:scale(.85);opacity:0}}
+  .card.out{opacity:0;transform:translateX(60px)}
+  .card .row1{display:flex;align-items:center;gap:12px;padding:12px 14px 4px}
+  .card .e{font-size:72px;line-height:1}
+  .card .q{font-size:76px;font-weight:900;line-height:1}
+  .card .q small{font-size:40px;color:var(--grey);margin-left:2px}
+  .card .tm{margin-left:auto;align-self:flex-start;border-radius:14px;padding:6px 10px;font-weight:900;font-size:22px;background:var(--ready-bg);color:var(--ready);white-space:nowrap}
+  .card.hurry .tm{background:var(--hurry-bg);color:var(--hurry)} .card.late .tm{background:var(--late-bg);color:var(--late)}
+  .card .nm{padding:0 14px;font-size:20px;font-weight:700;color:#374151}
+  .notes{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 0}
+  .note{display:flex;align-items:center;gap:6px;background:#f3f4f6;border-radius:14px;padding:4px 12px 4px 8px}
+  .note .ic{font-size:34px;line-height:1}
+  .note .c{font-size:28px;font-weight:900}
+  .note .tx{font-size:13px;color:var(--grey);max-width:90px;line-height:1.1}
+  .note.danger{background:var(--late);color:#fff;animation:pulse 1s infinite}
+  .note.danger .tx{color:#fee2e2}
+  .go{margin-top:12px;height:72px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:42px;color:#fff}
+  .go i{font-style:normal;font-size:34px}
+  .new .go{background:var(--cook)} .cook .go{background:var(--ready)}
+  /* Ready: not a button. Shows "waiting for the waiter to pick it up". */
+  .go.wait{background:#e5e7eb;color:#6b7280;font-size:34px}
+  div.card{cursor:default}
+  .slot{margin-bottom:12px}
+  .slot .card{margin-bottom:0}
+  /* Same dish already in a pan: pending card shows how many are cooking. */
+  .also{display:inline-flex;align-items:center;gap:4px;background:var(--cook-bg);color:var(--cook);border-radius:12px;padding:2px 10px;font-size:24px;font-weight:900;margin:6px 14px 0}
+  /* More of this dish arrived after cooking started: one tap adds it to the pan. */
+  .add{width:100%;margin-top:-10px;padding:18px 10px 10px;border-radius:0 0 20px 20px;background:#facc15;color:#111827;font-size:38px;font-weight:900;
+       display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 3px 0 rgba(0,0,0,.15);animation:nudge 1.4s infinite}
+  .add small{font-size:30px}
+  @keyframes nudge{50%{background:#fde047;transform:translateY(2px)}}
+  .add.pop{animation:pop .5s ease, nudge 1.4s .5s infinite}
+  .nothing{text-align:center;font-size:56px;padding:40px 0;opacity:.35}
+
+  .undo{position:fixed;left:50%;bottom:24px;transform:translate(-50%,180px);background:#111827;color:#fff;border-radius:20px;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 20px;z-index:30;transition:transform .25s;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .undo.show{transform:translate(-50%,0)}
+  .undo .m{font-size:34px}
+  .undo button{background:#facc15;color:#111827;border-radius:14px;width:84px;height:64px;font-size:38px;font-weight:900}
+
+  /* tablet */
+  @container kot (max-width: 999px){
+    .tiles{grid-template-columns:1fr 1fr}
+    .title small{display:none}
+    .flow span{width:40px;height:40px;font-size:22px}
+    .colhead{font-size:34px} .colhead b{min-width:50px;height:50px;font-size:28px}
+    .card .row1{flex-wrap:wrap;gap:6px}
+    .card .e{font-size:54px} .card .q{font-size:58px}
+    .card .tm{font-size:18px}
+    .add{font-size:30px}
+    .go{height:64px;font-size:34px}
+  }
+  /* phone: one column at a time, picked with picture tabs */
+  @container kot (max-width: 560px){
+    .top{min-height:64px;gap:8px;padding:8px 10px}
+    .home{width:52px;height:48px;font-size:24px}
+    .title{font-size:22px} .title .e{font-size:34px}
+    .flow{display:none}
+    .view{padding:10px}
+    .tiles{gap:10px}
+    .tile .e{font-size:56px} .tile .n{font-size:56px}
+    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;position:sticky;top:64px;z-index:4}
+    .tab{border-radius:18px;height:70px;font-size:34px;font-weight:900;display:flex;align-items:center;justify-content:center;gap:6px;border:5px solid transparent}
+    .tab.new{background:var(--wait-bg);color:var(--wait)} .tab.cook{background:var(--cook-bg);color:var(--cook)} .tab.ready{background:var(--ready-bg);color:var(--ready)}
+    .tab.on{border-color:#111827}
+    .board{display:block}
+    .col{display:none} .col.on{display:block}
+    .colhead{display:none}
+    .card .e{font-size:64px} .card .q{font-size:68px}
+  }
+/* production toggle and error line */
+  .top-actions{display:flex;gap:8px;align-items:center;flex:none}
+  .mini{background:#374151;color:#fff;border-radius:14px;padding:8px 12px;font-size:22px;font-weight:900;height:54px;min-width:54px}
+  .mini.active{background:var(--wait)}
+  .err{padding:0 16px;color:var(--late);font-weight:700;min-height:20px}
+  body.view-production .view{display:none}
+  body.view-production #production{display:grid!important}
+</style>
+</head>
+<body class="embed">
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+    <header class="top">
+      <button class="home" id="home" aria-label="All sections" style="display:none">🏠</button>
+      <div class="title" id="title"><span class="e">👨‍🍳</span></div>
+      <div class="flow" aria-label="Steps: waiting, cooking, ready, served">
+        <span class="a">⏳</span><i>▶</i><span class="b">🔥</span><i>▶</i><span class="c">🔔</span><i>▶</i><span class="d">🍽</span>
+      </div>
+      <div class="top-actions">
+        <button id="viewKot" class="mini active" type="button">KOT</button>
+        <button id="viewProd" class="mini" type="button" title="Production view">📊</button>
+        <button id="logoutBtn" class="mini" type="button" title="Log out">⎋</button>
+      </div>
+    </header>
+
+    <input id="restaurant" type="hidden" value="demo">
+    <div id="err" class="err"></div>
+
+    <section class="view on" id="v1"><div class="tiles" id="tiles"></div></section>
+    <section class="view" id="v2"><div class="tabs" id="tabs"></div><div class="board" id="board"></div></section>
+    <div id="production" class="production" style="display:none"></div>
+  </div>
+</div>
+
+<div class="undo" id="undo" role="status"><span class="m" id="undoMsg"></span><button id="undoBtn" aria-label="Undo">↩</button></div>
+
+<script src="/js/dist/sfetch.js"></script>
+<script src="/js/dist/dialog.js"></script>
+<script src="/js/dist/notify.js?v=2"></script>
+<script src="/js/dist/realtime.js"></script>
+<script src="/js/dist/kitchen-kot.js?v=2"></script>
+<script src="/js/dist/production.js"></script>
+</body>
+</html>

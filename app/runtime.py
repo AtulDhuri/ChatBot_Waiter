@@ -34,6 +34,7 @@ from app.db.database import (
 from app.logging_config import configure_logging
 from app.routes.deps import get_db
 from app.services import subscription
+from app.services import entitlements
 from app.services.realtime_hub import hub as realtime_hub
 
 configure_logging(settings.log_level, settings.log_json)
@@ -46,7 +47,7 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 MODULE_PAGES = {
     "customer": {"index.html"},
     "kitchen": {
-        "kitchen.html", "kitchen-login.html", "login.html",
+        "kitchen.html", "kitchen-kot.html", "kitchen-login.html", "login.html",
         "forgot-password.html", "reset-password.html",
     },
     "manager": {
@@ -60,6 +61,10 @@ MODULE_PAGES = {
     },
     "waiter": {
         "waiter.html", "waiter-login.html",
+        "forgot-password.html", "reset-password.html",
+    },
+    "rooms": {
+        "rooms.html", "rooms-login.html",
         "forgot-password.html", "reset-password.html",
     },
 }
@@ -163,7 +168,7 @@ def create_app(
             "subscription-failed", "billing", "admin", "manager", "kitchen",
             "sales", "reports", "dishes", "categories", "tables", "settings",
             "staff", "availability", "qr",
-            "waiter",
+            "waiter", "rooms",
         }
         is_html_page = page.endswith(".html") or page in clean_aliases
         if not is_html_page:
@@ -180,10 +185,11 @@ def create_app(
             "dashboard.html", "setup.html", "menu.html", "subscription.html",
             "subscription-success.html", "subscription-failed.html",
             "billing.html", "admin.html", "manager.html", "kitchen.html",
+            "kitchen-kot.html",
             "sales.html", "reports.html", "dishes.html", "categories.html",
             "tables.html", "settings.html", "staff.html", "availability.html",
             "qr.html", "departments.html",
-            "waiter.html",
+            "waiter.html", "rooms.html",
         }
         if page_key not in protected:
             return await call_next(request)
@@ -194,6 +200,7 @@ def create_app(
             "kitchen": "/kitchen-login",
             "manager": "/manager-login",
             "waiter": "/waiter-login",
+            "rooms": "/rooms-login",
         }.get(module, "/login.html")
         token = token_from_request(request)
         try:
@@ -206,7 +213,9 @@ def create_app(
                 "manager.html": {"admin", "manager"},
                 "reports.html": {"admin", "manager"},
                 "kitchen.html": {"admin", "manager", "kitchen"},
+                "kitchen-kot.html": {"admin", "manager", "kitchen"},
                 "waiter.html": {"admin", "manager", "waiter"},
+                "rooms.html": {"admin", "manager", "waiter"},
                 "availability.html": {"admin", "manager"},
                 "qr.html": {"admin", "manager"},
                 "dishes.html": {"admin", "manager"},
@@ -239,6 +248,25 @@ def create_app(
             return RedirectResponse(
                 url=login_path + "?reason=subscription_expired", status_code=302
             )
+
+        page_module = entitlements.module_for_page(page_key)
+        if page_module:
+            from app.db.database import session_scope
+
+            async with session_scope() as db:
+                module_enabled = await entitlements.has_module(
+                    db, int(payload["tenantId"]), page_module
+                )
+            if not module_enabled:
+                return Response(
+                    content=(
+                        "<h1>Module not enabled</h1>"
+                        f"<p>The {entitlements.MODULE_NAMES[page_module]} module "
+                        "is not enabled for this account.</p>"
+                    ),
+                    status_code=403,
+                    media_type="text/html",
+                )
 
         return await call_next(request)
 
@@ -414,6 +442,12 @@ def create_app(
         @app.get("/waiter-login.html", include_in_schema=False)
         async def waiter_login_page():
             return FileResponse(os.path.join(STATIC_DIR, "waiter-login.html"))
+
+    if module in {"combined", "rooms"}:
+        @app.get("/rooms-login", include_in_schema=False)
+        @app.get("/rooms-login.html", include_in_schema=False)
+        async def rooms_login_page():
+            return FileResponse(os.path.join(STATIC_DIR, "rooms-login.html"))
 
     if module != "customer":
         @app.get("/login", include_in_schema=False)

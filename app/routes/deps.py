@@ -15,6 +15,7 @@ from app.db import repository as repo
 from app.db.database import get_session
 from app.services import pricing, sessions as sess
 from app.services import security, subscription
+from app.services import entitlements
 
 logger = logging.getLogger("waiter.security")
 
@@ -186,6 +187,12 @@ async def _authenticate_staff(
     if enforce_subscription:
         subscription.ensure_allowed(sub_state)
 
+    # Module entitlement is enforced here so direct API calls cannot bypass
+    # the UI. Login, identity and subscription/billing endpoints stay reachable.
+    module = entitlements.staff_module_for_path(request.url.path, request.method)
+    if module:
+        await entitlements.require_module(db, int(payload["tenantId"]), module)
+
     # Path-based role enforcement.
     role = payload["role"]
     path = request.url.path
@@ -277,6 +284,7 @@ async def resolve_session(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session not found. Please scan your table's QR code again.",
         )
+    await entitlements.require_customer_access(db, int(row["restaurant_id"]))
     if row.get("is_expired"):
         raise HTTPException(
             status_code=440,

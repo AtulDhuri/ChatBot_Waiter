@@ -106,6 +106,9 @@ uvicorn app.modules.manager.app:app --reload --port 8003
 
 # Waiter (picture order taking, serving, billing)
 uvicorn app.modules.waiter.app:app --reload --port 8004
+
+# Rooms (booking-level room-service food orders and separate food bills)
+uvicorn app.modules.rooms.app:app --reload --port 8005
 ```
 
 The combined `app.main:app` remains the default for the existing deployment.

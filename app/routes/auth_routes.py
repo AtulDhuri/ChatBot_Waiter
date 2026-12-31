@@ -11,7 +11,17 @@ from app.db import repository as repo
 from app.config import settings
 from app.routes.deps import get_db, invalidate_auth_cache, require_staff
 from app.services import subscription as subscription_service
-from app.services.auth import audit, create_reset_token, decode_token, hash_password, issue_token, token_from_request, verify_password
+from app.services.auth import (
+    audit,
+    auth_cookie_name_for_request,
+    create_reset_token,
+    decode_token,
+    hash_password,
+    issue_token,
+    token_from_request,
+    verify_password,
+    waiter_cookie_name,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -29,6 +39,7 @@ class LoginIn(BaseModel):
 class KitchenLoginIn(BaseModel):
     username: str = Field(min_length=3, max_length=80)
     password: str
+    portal: str = Field(default="", max_length=16)
 
 class ForgotPasswordIn(BaseModel):
     identifier: str = Field(min_length=3, max_length=254)
@@ -52,9 +63,9 @@ async def _check_subscription_for_login(db: AsyncSession, tenant_id: int, *, all
         return state
     return subscription_service.ensure_allowed(state)
 
-def _cookie(response: Response, token: str) -> None:
+def _cookie(response: Response, token: str, cookie_name: str | None = None) -> None:
     response.set_cookie(
-        settings.auth_cookie_name,
+        cookie_name or settings.auth_cookie_name,
         token,
         httponly=True,
         secure=settings.is_production and settings.auth_cookie_secure,
@@ -145,17 +156,26 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     if not row or not row["active"] or row.get("status", "ACTIVE") != "ACTIVE" or not verify_password(body.password, row["password_hash"]):
         await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower()})
         raise HTTPException(status_code=401, detail="Invalid email or password.")
-    if row["role"] != "admin":
+    if row["role"] not in {"admin", "kitchen"}:
         await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower(), "reason": "wrong_portal"})
         raise HTTPException(status_code=403, detail="Use the Manager Portal or Kitchen Portal login.")
-    sub = await _check_subscription_for_login(db, row["tenant_id"], allow_expired=settings.subscription_admin_login_when_expired)
+    sub = await _check_subscription_for_login(
+        db,
+        row["tenant_id"],
+        allow_expired=row["role"] == "admin" and settings.subscription_admin_login_when_expired,
+    )
     await db.execute(text("UPDATE users SET last_login = now() WHERE id = :id"), {"id": row["id"]})
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
     subscription = sub.effective_status
-    token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
+    slug = (tenant or {}).get("slug", "")
+    token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=slug)
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
-    return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": ("/subscription.html?r=" if sub.blocked else "/admin.html?r=") + (tenant or {}).get("slug", "")}
+    if row["role"] == "kitchen":
+        landing = "/kitchen-kot.html?r=" + slug
+    else:
+        landing = ("/subscription.html?r=" if sub.blocked else "/admin.html?r=") + slug
+    return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": landing}
 
 @router.post("/forgot-password", status_code=202)
 async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSession = Depends(get_db)):
@@ -194,10 +214,12 @@ async def reset_password(body: ResetPasswordIn, request: Request, response: Resp
     await db.execute(text("UPDATE password_reset_tokens SET used_at=now() WHERE id=:id"), {"id": row["id"]})
     await audit(db, "PASSWORD_RESET", user_id=row["user_id"], tenant_id=row["tenant_id"], request=request)
     response.delete_cookie(settings.auth_cookie_name, path="/")
+    response.delete_cookie(waiter_cookie_name(), path="/")
     return {"ok": True, "message": "Password reset successfully. Please sign in."}
 
 @router.post("/logout")
 async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    cookie_name = auth_cookie_name_for_request(request)
     token = token_from_request(request)
     if token:
         invalidate_auth_cache(token)
@@ -206,7 +228,7 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
             await audit(db, "LOGOUT", user_id=payload.get("userId"), tenant_id=payload.get("tenantId"), request=request)
         except HTTPException:
             pass
-    response.delete_cookie(settings.auth_cookie_name, path="/")
+    response.delete_cookie(cookie_name, path="/")
     return {"ok": True}
 
 @router.get("/me")
@@ -248,7 +270,7 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role="kitchen", subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
     _cookie(response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
-    return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen.html?r=" + (tenant or {}).get("slug", "")}
+    return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen-kot.html?r=" + (tenant or {}).get("slug", "")}
 
 @router.post("/waiter-login")
 async def waiter_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
@@ -262,8 +284,8 @@ async def waiter_login(body: KitchenLoginIn, request: Request, response: Respons
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
     subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
-    _cookie(response, token)
-    await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": "waiter"})
+    _cookie(response, token, cookie_name=waiter_cookie_name())
+    await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": body.portal or "waiter"})
     return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/waiter.html?r=" + (tenant or {}).get("slug", "")}
 
 @router.post("/manager-login")

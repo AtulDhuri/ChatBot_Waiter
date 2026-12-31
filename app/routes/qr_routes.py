@@ -21,6 +21,7 @@ from app.schemas import (
     QrTokenResponse,
 )
 from app.services import sessions as sess
+from app.services import entitlements
 
 router = APIRouter(prefix="/qr", tags=["qr"])
 customer_router = APIRouter(prefix="/qr", tags=["customer-qr"])
@@ -65,6 +66,7 @@ async def resolve_qr(
 
     restaurant_id = mapping["restaurant_id"]
     table_number = mapping["table_number"]
+    await entitlements.require_customer_access(db, restaurant_id)
     device_id = _clean_device_id(body.device_id)
     ua_hash = sess.hash_ua(request.headers.get("user-agent"))
 
@@ -136,6 +138,7 @@ async def create_takeaway_session(
     mapping = await repo.resolve_qr_token(db, body.token.strip())
     if mapping is None or mapping.get("token_type") != "takeaway":
         raise HTTPException(status_code=404, detail="This code isn't valid.")
+    await entitlements.require_customer_access(db, int(mapping["restaurant_id"]))
     customer_name = body.customer_name.strip()
     if not customer_name:
         raise HTTPException(status_code=422, detail="Customer name is required.")

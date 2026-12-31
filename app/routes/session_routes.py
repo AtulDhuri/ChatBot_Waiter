@@ -8,6 +8,7 @@ from app.db import repository as repo
 from app.routes.deps import get_db, resolve_session
 from app.schemas import SessionCreate, SessionInfo
 from app.services import sessions as sess
+from app.services import entitlements
 
 router = APIRouter(prefix="/session", tags=["session"])
 
@@ -24,6 +25,8 @@ async def create_session(
     if rest is None:
         raise HTTPException(status_code=404, detail="Unknown restaurant. Scan a valid restaurant QR code.")
     restaurant_id = rest["id"]
+
+    await entitlements.require_customer_access(db, restaurant_id)
 
     # Validate the identifier for the chosen order type.
     table_number = body.table_number.strip()

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DineOS Rooms</title>
+  <link rel="stylesheet" href="/css/login-card.css" />
+</head>
+<body>
+  <main class="card">
+    <img class="logo-img" src="/Images/dineos-logo.png" alt="DineOS" />
+    <div class="tag">Rooms</div>
+    <h1>Room service</h1>
+    <p>Sign in to manage bookings and food bills.</p>
+    <form id="form">
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" required />
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required />
+      <button>Open Rooms</button>
+      <p id="error" class="error"></p>
+    </form>
+  </main>
+  <script src="/js/dist/rooms-login.js"></script>
+</body>
+</html>
