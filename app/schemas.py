@@ -463,6 +463,9 @@ class ManagerOrder(BaseModel):
     table_number: str
     customer_name: Optional[str] = None
     zone: Optional[str] = None
+    booking_id: Optional[int] = None
+    booking_no: Optional[str] = None
+    room_number: Optional[str] = None
     items: List[Dict[str, Any]]
     subtotal: float
     tax: float

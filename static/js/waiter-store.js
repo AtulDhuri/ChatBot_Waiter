@@ -19,8 +19,12 @@
   };
   var listeners = [];
   var refreshing = null;
+  var refreshQueued = false;
   var lastSerialized = null;
   var activeZone = null;
+  var rooms = { enabled: false, bookings: [] };
+  var roomDetails = {};
+  var roomLines = [];
 
   function apiUrl(path) {
     if (!slug) return path;
@@ -28,9 +32,13 @@
       'restaurant=' + encodeURIComponent(slug);
   }
 
-  function json(r) {
+function json(r) {
     return r.json().catch(function () { return {}; }).then(function (d) {
-      if (!r.ok) throw new Error((d && d.detail) || 'Request failed.');
+      if (!r.ok) {
+        var err = new Error((d && d.detail) || 'Request failed.');
+        err.status = r.status;
+        throw err;
+      }
       return d;
     });
   }
@@ -43,14 +51,47 @@
 
   function notify() {
     listeners.forEach(function (fn) {
-      try { fn(state); } catch (e) { /* a render error must not break sync */ }
+      try { fn(state); } catch (e) { console.error('waiter render failed', e); }
+    });
+  }
+
+  function refreshRooms() {
+    return api('/rooms/bootstrap').then(function (data) {
+      rooms = { enabled: true, bookings: data.bookings || [] };
+      roomLines = (data.lines || []).map(function (line) {
+        return {
+          id: line.id,
+          t: roomKey(line.booking_no),
+          d: line.menu_item_id,
+          q: Number(line.quantity) || 1,
+          p: Number(line.price || 0),
+          notes: String(line.instructions || '').split(',').map(function (n) {
+            return n.trim();
+          }).filter(Boolean),
+          st: roomStatus(line.status),
+          at: Date.parse(line.created_at) || Date.now(),
+          booking_no: line.booking_no,
+          room_number: line.room_number,
+        };
+      });
+      return rooms;
+    }).catch(function (err) {
+      // A 403 means the Rooms module is off for this tenant. Keep the
+      // previous section on a transient network error; the next refresh
+      // will recover.
+      if (err && err.status === 403) {
+        rooms = { enabled: false, bookings: [] };
+        roomLines = [];
+      }
+      return rooms;
     });
   }
 
   function refresh() {
-    if (refreshing) return refreshing;
-    refreshing = api('/waiter/bootstrap').then(function (data) {
-      var serialized = JSON.stringify(data);
+    if (refreshing) { refreshQueued = true; return refreshing; }
+    refreshing = Promise.all([api('/waiter/bootstrap'), refreshRooms()]).then(function (results) {
+      var data = results[0];
+      var serialized = JSON.stringify({ waiter: data, rooms: rooms.bookings, roomLines: roomLines });
       if (serialized === lastSerialized) return state;
       lastSerialized = serialized;
       state = data;
@@ -64,6 +105,10 @@
       return state;
     }).finally(function () {
       refreshing = null;
+      if (refreshQueued) {
+        refreshQueued = false;
+        refresh();
+      }
     });
     return refreshing;
   }
@@ -159,6 +204,81 @@
     };
   }
 
+  function roomKey(bookingNo) { return 'R:' + bookingNo; }
+  function roomNo(key) { return key.slice(2); }
+  function isRoomKey(key) { return typeof key === 'string' && key.indexOf('R:') === 0; }
+  function roomBookings() {
+    return (rooms.bookings || []).filter(function (b) {
+      return b.status === 'OPEN' || Number(b.amount_due || 0) > 0;
+    });
+  }
+  function roomBooking(no) {
+    var list = rooms.bookings || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].booking_no === no) return list[i];
+    }
+    return null;
+  }
+  function roomBookingFor(key) { return roomBooking(roomNo(key)); }
+  function roomStatus(status) {
+    if (status === 'preparing') return 'cook';
+    if (status === 'ready') return 'ready';
+    if (status === 'served') return 'served';
+    if (status === 'cancelled') return 'served';
+    return 'new';
+  }
+  function mapRoomDetail(data) {
+    var lines = [];
+    (data.orders || []).forEach(function (order) {
+      (order.line_items || []).forEach(function (item) {
+        if (item.status === 'cancelled') return;
+        var notes = String(item.instructions || '').split(',').map(function (n) {
+          return n.trim();
+        }).filter(Boolean);
+        lines.push({
+          id: item.id,
+          t: roomKey(data.booking.booking_no),
+          d: item.menu_item_id,
+          q: Number(item.quantity) || 1,
+          p: Number(item.price || 0),
+          notes: notes,
+          st: roomStatus(item.status),
+          at: Date.parse(item.created_at || order.created_at) || Date.now(),
+        });
+      });
+    });
+    return { booking: data.booking, orders: data.orders || [], totals: data.totals || {}, lines: lines };
+  }
+  function loadRoom(key) {
+    var no = roomNo(key);
+    return api('/rooms/bookings/' + encodeURIComponent(no)).then(function (data) {
+      roomDetails[no] = mapRoomDetail(data);
+      notify();
+      return roomDetails[no];
+    });
+  }
+  function roomLines(key) {
+    var detail = roomDetails[roomNo(key)];
+    return detail ? detail.lines : [];
+  }
+  function roomTotals(key) {
+    var detail = roomDetails[roomNo(key)];
+    return (detail && detail.totals) || { food_total: 0, paid_total: 0, amount_due: 0 };
+  }
+  function sendRoomOrder(key, roomNumber, lines) {
+    var no = roomNo(key);
+    return post('/rooms/bookings/' + encodeURIComponent(no) + '/orders', {
+      room_number: roomNumber,
+      items: lines.map(function (l) {
+        return {
+          menu_item_id: l.d,
+          quantity: l.q,
+          instructions: (l.notes || []).join(', '),
+        };
+      }),
+    });
+  }
+
   function post(path, body) {
     return api(path, {
       method: 'POST',
@@ -182,6 +302,19 @@
     tableKeys: tableKeys,
     tableInfo: tableInfo,
     sectionGroups: sectionGroups,
+    roomsEnabled: function () { return rooms.enabled; },
+    roomBookings: roomBookings,
+    roomBooking: roomBooking,
+    roomBookingFor: roomBookingFor,
+    roomKey: roomKey,
+    roomNo: roomNo,
+    isRoomKey: isRoomKey,
+    roomLines: roomLines,
+    allRoomLines: function () { return roomLines; },
+    roomTotals: roomTotals,
+    loadRoom: loadRoom,
+    sendRoomOrder: sendRoomOrder,
+    refreshRooms: refreshRooms,
     setActiveTable: function (key) {
       activeZone = null;
       if (!key) return;

@@ -173,6 +173,11 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
     log_json: bool = Field(default=False, validation_alias="LOG_JSON")
+    # Optional timezone for room-bill day boundaries. Blank uses the server's
+    # system local date/time.
+    room_bill_timezone: str = Field(
+        default="", validation_alias="ROOM_BILL_TIMEZONE"
+    )
 
     # Retrieval / chunking
     top_k: int = Field(

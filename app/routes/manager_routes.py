@@ -35,6 +35,7 @@ from app.schemas import (
     UpiInfo,
 )
 from app.services import billing, payments, security
+from app.modules.rooms import repository as rooms_repo
 
 router = APIRouter(prefix="/manager", tags=["manager"])
 
@@ -142,6 +143,9 @@ def _to_manager_order(r: dict) -> ManagerOrder:
         table_number=r["table_number"],
         customer_name=r.get("customer_name"),
         zone=r.get("zone"),
+        booking_id=r.get("booking_id"),
+        booking_no=r.get("booking_no"),
+        room_number=r.get("room_number"),
         items=r["items"],
         subtotal=float(r["subtotal"]),
         tax=float(r["tax"]),
@@ -271,6 +275,17 @@ async def manager_orders_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+
+@router.get("/rooms/checkout-alerts")
+async def manager_room_checkout_alerts(
+    restaurant: str = "demo",
+    db: AsyncSession = Depends(get_db),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Open bookings whose checkout time has passed, with food balances."""
+    rest = await _resolve_restaurant(db, restaurant, _principal)
+    return {"alerts": await rooms_repo.checkout_alerts(db, rest["id"])}
 
 
 # ---- Receipt payment configuration ----------------------------------------

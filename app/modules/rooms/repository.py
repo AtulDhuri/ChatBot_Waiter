@@ -1,10 +1,34 @@
 """Database operations for booking-level room-service orders."""
 from __future__ import annotations
 
+from datetime import datetime, timezone as dt_timezone
 from typing import Any, Dict, Iterable, List, Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def _safe_tz(name: str):
+    """Return (tzinfo, tz_name), falling back to UTC when tzdata is absent."""
+    try:
+        return ZoneInfo(name), name
+    except Exception:
+        return dt_timezone.utc, "UTC"
+
+
+def _local_day(value, timezone: str = ""):
+    """Calendar day for a timestamp, using system local time by default."""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value is None:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=dt_timezone.utc)
+    if timezone:
+        tz, _name = _safe_tz(timezone)
+        return value.astimezone(tz).date().isoformat()
+    return value.astimezone().date().isoformat()
 
 
 async def create_booking(
@@ -16,15 +40,19 @@ async def create_booking(
     phone: Optional[str],
     check_in: Optional[str],
     check_out: Optional[str],
-    notes: Optional[str],
-    rooms: Iterable[str],
+    check_in_at: Optional[object] = None,
+    check_out_at: Optional[object] = None,
+    notes: Optional[str] = None,
+    rooms: Iterable[str] = (),
 ) -> Dict[str, Any]:
     row = (await db.execute(text("""
         INSERT INTO room_bookings
-            (restaurant_id, booking_no, guest_name, phone, check_in, check_out, notes)
-        VALUES (:rid, :no, :guest, :phone, :check_in, :check_out, :notes)
+            (restaurant_id, booking_no, guest_name, phone, check_in, check_out,
+             check_in_at, check_out_at, notes)
+        VALUES (:rid, :no, :guest, :phone, :check_in, :check_out,
+                :check_in_at, :check_out_at, :notes)
         RETURNING id, booking_no, guest_name, phone, check_in, check_out,
-                  status, notes, created_at, updated_at
+                  check_in_at, check_out_at, status, notes, created_at, updated_at
     """), {
         "rid": restaurant_id,
         "no": booking_no,
@@ -32,6 +60,8 @@ async def create_booking(
         "phone": phone,
         "check_in": check_in,
         "check_out": check_out,
+        "check_in_at": check_in_at,
+        "check_out_at": check_out_at,
         "notes": notes,
     })).mappings().first()
     booking = dict(row)
@@ -56,7 +86,8 @@ async def set_rooms(db: AsyncSession, booking_id: int, rooms: Iterable[str]) -> 
 async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, Any]]:
     rows = (await db.execute(text("""
         SELECT id, booking_no, guest_name, phone, check_in, check_out,
-               status, notes, created_at, updated_at
+               check_in_at, check_out_at, status, notes, created_at, updated_at,
+               (status = 'OPEN' AND check_out_at IS NOT NULL AND check_out_at <= now()) AS checkout_overdue
         FROM room_bookings
         WHERE restaurant_id = :rid
         ORDER BY (status = 'OPEN') DESC, created_at DESC, id DESC
@@ -95,7 +126,8 @@ async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, 
 async def get_booking(db: AsyncSession, restaurant_id: int, booking_no: str) -> Optional[Dict[str, Any]]:
     row = (await db.execute(text("""
         SELECT id, booking_no, guest_name, phone, check_in, check_out,
-               status, notes, created_at, updated_at
+               check_in_at, check_out_at, status, notes, created_at, updated_at,
+               (status = 'OPEN' AND check_out_at IS NOT NULL AND check_out_at <= now()) AS checkout_overdue
         FROM room_bookings
         WHERE restaurant_id = :rid AND lower(booking_no) = lower(:no)
     """), {"rid": restaurant_id, "no": booking_no})).mappings().first()
@@ -117,6 +149,8 @@ async def update_booking(
     phone: Optional[str] = None,
     check_in: Optional[str] = None,
     check_out: Optional[str] = None,
+    check_in_at: Optional[object] = None,
+    check_out_at: Optional[object] = None,
     notes: Optional[str] = None,
     status: Optional[str] = None,
     rooms: Optional[Iterable[str]] = None,
@@ -128,6 +162,8 @@ async def update_booking(
         ("phone", phone),
         ("check_in", check_in),
         ("check_out", check_out),
+        ("check_in_at", check_in_at),
+        ("check_out_at", check_out_at),
         ("notes", notes),
         ("status", status),
     ):
@@ -151,11 +187,41 @@ async def attach_order(
     """), {"bid": booking_id, "room": room_number, "oid": order_id})
 
 
+async def active_order_lines(db: AsyncSession, restaurant_id: int) -> List[Dict[str, Any]]:
+    """Active room-service items for waiter ready/serve notifications."""
+    rows = (await db.execute(text("""
+        SELECT oi.id, oi.order_id, oi.menu_item_id, oi.name, oi.price,
+               oi.quantity, oi.instructions, oi.status, oi.created_at,
+               o.booking_id, o.room_number, rb.booking_no
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        JOIN room_bookings rb ON rb.id = o.booking_id
+        WHERE oi.restaurant_id = :rid
+          AND oi.status NOT IN ('served', 'cancelled')
+          AND rb.status = 'OPEN'
+        ORDER BY oi.created_at, oi.id
+    """), {"rid": restaurant_id})).mappings().all()
+    return [dict(row) for row in rows]
+
+
 async def booking_orders(db: AsyncSession, booking_id: int) -> List[Dict[str, Any]]:
     return [dict(row) for row in (await db.execute(text("""
         SELECT id, order_no, order_type, table_number, room_number,
                customer_name, status, payment_status, subtotal, tax, total,
-               currency, created_at, items
+               currency, created_at, items, booking_id,
+               COALESCE((
+                   SELECT json_agg(json_build_object(
+                       'id', oi.id,
+                       'menu_item_id', oi.menu_item_id,
+                       'name', oi.name,
+                       'quantity', oi.quantity,
+                       'price', oi.price,
+                       'instructions', oi.instructions,
+                       'status', oi.status,
+                       'created_at', oi.created_at
+                   ) ORDER BY oi.id)
+                   FROM order_items oi WHERE oi.order_id = orders.id
+               ), '[]'::json) AS line_items
         FROM orders
         WHERE booking_id = :bid
         ORDER BY created_at, id
@@ -181,12 +247,132 @@ async def booking_totals(db: AsyncSession, booking_id: int) -> Dict[str, float]:
     }
 
 
-async def mark_paid(db: AsyncSession, booking_id: int) -> List[int]:
+async def checkout_alerts(db: AsyncSession, restaurant_id: int) -> List[Dict[str, Any]]:
+    """Open bookings whose checkout time has passed, with unpaid food totals."""
     rows = (await db.execute(text("""
-        UPDATE orders SET payment_status = 'verified', updated_at = now()
+        SELECT rb.id, rb.booking_no, rb.guest_name, rb.check_out_at,
+               COALESCE(array_agg(DISTINCT rbr.room_number)
+                        FILTER (WHERE rbr.room_number IS NOT NULL), '{}') AS rooms,
+               COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'cancelled'), 0) AS food_total,
+               COALESCE(SUM(o.total) FILTER (
+                   WHERE o.status <> 'cancelled' AND o.payment_status <> 'verified'
+               ), 0) AS amount_due,
+               COUNT(o.id) FILTER (WHERE o.status <> 'cancelled') AS order_count
+        FROM room_bookings rb
+        LEFT JOIN room_booking_rooms rbr ON rbr.booking_id = rb.id
+        LEFT JOIN orders o ON o.booking_id = rb.id
+        WHERE rb.restaurant_id = :rid
+          AND rb.status = 'OPEN'
+          AND rb.check_out_at IS NOT NULL
+          AND rb.check_out_at <= now()
+        GROUP BY rb.id
+        ORDER BY rb.check_out_at, rb.id
+    """), {"rid": restaurant_id})).mappings().all()
+    return [
+        {
+            "id": int(row["id"]),
+            "booking_no": row["booking_no"],
+            "guest_name": row["guest_name"],
+            "check_out_at": row["check_out_at"],
+            "rooms": [str(room) for room in (row["rooms"] or [])],
+            "food_total": float(row["food_total"]),
+            "amount_due": float(row["amount_due"]),
+            "order_count": int(row["order_count"]),
+        }
+        for row in rows
+    ]
+
+
+async def booking_daily_totals(
+    db: AsyncSession, booking_id: int, timezone: str = "UTC"
+) -> List[Dict[str, Any]]:
+    """Food totals split by guest-facing calendar day."""
+    _tz, tz_name = _safe_tz(timezone)
+    rows = (await db.execute(text("""
+        SELECT (created_at AT TIME ZONE :tz)::date AS day,
+               COALESCE(SUM(total) FILTER (WHERE status <> 'cancelled'), 0) AS food_total,
+               COALESCE(SUM(total) FILTER (
+                   WHERE status <> 'cancelled' AND payment_status = 'verified'
+               ), 0) AS paid_total,
+               COALESCE(SUM(total) FILTER (
+                   WHERE status <> 'cancelled' AND payment_status <> 'verified'
+               ), 0) AS amount_due,
+               COUNT(*) FILTER (WHERE status <> 'cancelled') AS order_count
+        FROM orders
         WHERE booking_id = :bid
-          AND status <> 'cancelled'
-          AND payment_status <> 'verified'
-        RETURNING id
-    """), {"bid": booking_id})).scalars().all()
+        GROUP BY (created_at AT TIME ZONE :tz)::date
+        ORDER BY day
+    """), {"bid": booking_id, "tz": tz_name})).mappings().all()
+    return [
+        {
+            "date": row["day"].isoformat(),
+            "food_total": float(row["food_total"]),
+            "paid_total": float(row["paid_total"]),
+            "amount_due": float(row["amount_due"]),
+            "order_count": int(row["order_count"]),
+        }
+        for row in rows
+    ]
+
+
+async def booking_daily_bills(
+    db: AsyncSession, booking_id: int, timezone: str = "UTC"
+) -> List[Dict[str, Any]]:
+    """Orders and totals grouped by guest-facing calendar day."""
+    orders = await booking_orders(db, booking_id)
+    groups: Dict[str, Dict[str, Any]] = {}
+    for order in orders:
+        day = _local_day(order.get("created_at"), timezone)
+        group = groups.setdefault(day, {
+            "date": day,
+            "orders": [],
+            "food_total": 0.0,
+            "paid_total": 0.0,
+            "amount_due": 0.0,
+            "order_count": 0,
+        })
+        group["orders"].append(order)
+        if order.get("status") == "cancelled":
+            continue
+        total = float(order.get("total") or 0)
+        group["food_total"] += total
+        group["order_count"] += 1
+        if order.get("payment_status") == "verified":
+            group["paid_total"] += total
+        else:
+            group["amount_due"] += total
+    return [groups[key] for key in sorted(groups)]
+async def mark_paid(
+    db: AsyncSession,
+    booking_id: int,
+    *,
+    day: Optional[str] = None,
+    timezone: str = "UTC",
+) -> List[int]:
+    if day:
+        candidates = (await db.execute(text("""
+            SELECT id, created_at FROM orders
+            WHERE booking_id = :bid
+              AND status <> 'cancelled'
+              AND payment_status <> 'verified'
+        """), {"bid": booking_id})).mappings().all()
+        ids = [
+            int(row["id"]) for row in candidates
+            if _local_day(row["created_at"], timezone) == day
+        ]
+        if not ids:
+            return []
+        rows = (await db.execute(text("""
+            UPDATE orders SET payment_status = 'verified', updated_at = now()
+            WHERE id = ANY(:ids)
+            RETURNING id
+        """), {"ids": ids})).scalars().all()
+    else:
+        rows = (await db.execute(text("""
+            UPDATE orders SET payment_status = 'verified', updated_at = now()
+            WHERE booking_id = :bid
+              AND status <> 'cancelled'
+              AND payment_status <> 'verified'
+            RETURNING id
+        """), {"bid": booking_id})).scalars().all()
     return [int(row) for row in rows]

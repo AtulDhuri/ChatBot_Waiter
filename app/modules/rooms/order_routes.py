@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -23,8 +24,10 @@ class BookingCreate(BaseModel):
     booking_no: str = Field(min_length=1, max_length=64)
     guest_name: str = Field(min_length=1, max_length=120)
     phone: str = Field(default="", max_length=40)
-    check_in: Optional[str] = Field(default=None, max_length=10)
-    check_out: Optional[str] = Field(default=None, max_length=10)
+    check_in: Optional[date] = None
+    check_out: Optional[date] = None
+    check_in_at: Optional[datetime] = None
+    check_out_at: Optional[datetime] = None
     notes: str = Field(default="", max_length=500)
     rooms: List[str] = Field(default_factory=list)
 
@@ -32,8 +35,10 @@ class BookingCreate(BaseModel):
 class BookingUpdate(BaseModel):
     guest_name: Optional[str] = Field(default=None, max_length=120)
     phone: Optional[str] = Field(default=None, max_length=40)
-    check_in: Optional[str] = Field(default=None, max_length=10)
-    check_out: Optional[str] = Field(default=None, max_length=10)
+    check_in: Optional[date] = None
+    check_out: Optional[date] = None
+    check_in_at: Optional[datetime] = None
+    check_out_at: Optional[datetime] = None
     notes: Optional[str] = Field(default=None, max_length=500)
     status: Optional[str] = Field(default=None, pattern="^(OPEN|CLOSED|CANCELLED)$")
     rooms: Optional[List[str]] = None
@@ -52,6 +57,7 @@ class RoomOrderIn(BaseModel):
 
 class RoomPayment(BaseModel):
     payment_method: str = Field(pattern="^(cash|upi|card)$")
+    date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CloseBooking(BaseModel):
@@ -61,6 +67,14 @@ class CloseBooking(BaseModel):
 def _require_rooms(principal: Dict[str, Any]) -> None:
     if principal.get("role") not in {"admin", "manager", "waiter"}:
         raise HTTPException(status_code=403, detail="Rooms access required.")
+
+
+def _require_room_manager(principal: Dict[str, Any]) -> None:
+    if principal.get("role") not in {"admin", "manager"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Only a manager can add or edit room bookings.",
+        )
 
 
 def _clean_text(value: Optional[str], limit: int = 500) -> Optional[str]:
@@ -85,7 +99,9 @@ async def rooms_bootstrap(
     _require_rooms(principal)
     rid = int(principal["outletId"])
     return {
+        "canManage": principal.get("role") in {"admin", "manager"},
         "bookings": await rooms_repo.list_bookings(db, rid),
+        "lines": await rooms_repo.active_order_lines(db, rid),
         "menu": [
             {
                 "id": int(row["id"]),
@@ -100,13 +116,23 @@ async def rooms_bootstrap(
     }
 
 
+@router.get("/bookings")
+async def list_bookings(
+    db: AsyncSession = Depends(get_db),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    _require_rooms(principal)
+    rid = int(principal["outletId"])
+    return {"bookings": await rooms_repo.list_bookings(db, rid)}
+
+
 @router.post("/bookings", status_code=201)
 async def create_booking(
     body: BookingCreate,
     db: AsyncSession = Depends(get_db),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
-    _require_rooms(principal)
+    _require_room_manager(principal)
     rid = int(principal["outletId"])
     booking_no = " ".join(body.booking_no.split())[:64]
     existing = await rooms_repo.get_booking(db, rid, booking_no)
@@ -121,6 +147,8 @@ async def create_booking(
             phone=_clean_text(body.phone, 40),
             check_in=body.check_in,
             check_out=body.check_out,
+            check_in_at=body.check_in_at,
+            check_out_at=body.check_out_at,
             notes=_clean_text(body.notes),
             rooms=body.rooms,
         )
@@ -145,6 +173,7 @@ async def booking_detail(
     return {
         "booking": booking,
         "orders": await rooms_repo.booking_orders(db, int(booking["id"])),
+        "daily": await rooms_repo.booking_daily_bills(db, int(booking["id"]), settings.room_bill_timezone),
         "totals": await rooms_repo.booking_totals(db, int(booking["id"])),
     }
 
@@ -156,7 +185,7 @@ async def update_booking(
     db: AsyncSession = Depends(get_db),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
-    _require_rooms(principal)
+    _require_room_manager(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
     if body.status in {"CLOSED", "CANCELLED"} and body.status != booking["status"]:
@@ -173,6 +202,8 @@ async def update_booking(
         phone=_clean_text(body.phone, 40),
         check_in=body.check_in,
         check_out=body.check_out,
+        check_in_at=body.check_in_at,
+        check_out_at=body.check_out_at,
         notes=_clean_text(body.notes),
         status=body.status,
         rooms=body.rooms,
@@ -192,6 +223,11 @@ async def create_room_order(
     booking = await _booking_or_404(db, rid, booking_no)
     if booking["status"] != "OPEN":
         raise HTTPException(status_code=409, detail="Booking is not open.")
+    if booking.get("checkout_overdue"):
+        raise HTTPException(
+            status_code=409,
+            detail="Checkout time has passed for this booking. Settle the food bill before adding more items.",
+        )
     room = " ".join(body.room_number.split())[:32] or (
         booking["rooms"][0] if booking["rooms"] else ""
     )
@@ -218,6 +254,9 @@ async def create_room_order(
             "item_type": billing.classify_item(row.get("category"), row["name"]),
         })
     bill = billing.calculate_bill(cart)
+    for line, source in zip(bill["line_items"], cart):
+        line["menu_item_id"] = source["menu_item_id"]
+        line["item_type"] = source["item_type"]
     order = await repo.create_order(
         db,
         restaurant_id=rid,
@@ -239,6 +278,7 @@ async def create_room_order(
     return {
         "id": order["id"],
         "order_no": order["order_no"],
+        "booking_id": booking["id"],
         "booking_no": booking["booking_no"],
         "room": room,
         "total": bill["total"],
@@ -257,6 +297,7 @@ async def booking_bill(
     return {
         "booking": booking,
         "orders": await rooms_repo.booking_orders(db, int(booking["id"])),
+        "daily": await rooms_repo.booking_daily_bills(db, int(booking["id"]), settings.room_bill_timezone),
         "totals": await rooms_repo.booking_totals(db, int(booking["id"])),
     }
 
@@ -271,13 +312,26 @@ async def mark_booking_paid(
     _require_rooms(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
-    order_ids = await rooms_repo.mark_paid(db, int(booking["id"]))
+    order_ids = await rooms_repo.mark_paid(
+        db,
+        int(booking["id"]),
+        day=body.date,
+        timezone=settings.room_bill_timezone,
+    )
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
     await audit(db, "ROOM_FOOD_PAID", user_id=principal["userId"],
                 tenant_id=principal["tenantId"],
                 detail={"booking_no": booking_no, "method": body.payment_method,
-                        "orders": order_ids, "total": totals["paid_total"]})
-    return {"ok": True, "orders": order_ids, "totals": totals}
+                        "date": body.date, "orders": order_ids,
+                        "total": totals["paid_total"]})
+    return {
+        "ok": True,
+        "orders": order_ids,
+        "totals": totals,
+        "daily": await rooms_repo.booking_daily_bills(
+            db, int(booking["id"]), settings.room_bill_timezone
+        ),
+    }
 
 
 @router.post("/bookings/{booking_no}/close")
@@ -315,7 +369,9 @@ async def room_receipt(
     _require_rooms(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
-    orders = await rooms_repo.booking_orders(db, int(booking["id"]))
+    daily = await rooms_repo.booking_daily_bills(
+        db, int(booking["id"]), settings.room_bill_timezone
+    )
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
     rest = await repo.get_restaurant_by_id(db, rid)
     payee = (rest or {}).get("upi_name") or (rest or {}).get("name") or ""
@@ -325,12 +381,24 @@ async def room_receipt(
         if vpa and payments.is_valid_vpa(vpa) and totals["amount_due"] > 0
         else ""
     )
-    rows = "".join(
-        f"<tr><td>{o['order_no']}</td><td>{o.get('room_number') or ''}</td>"
-        f"<td>{o['status']}</td><td>{o['payment_status']}</td>"
-        f"<td style='text-align:right'>{float(o['total']):.2f}</td></tr>"
-        for o in orders
-    )
+    rows = ""
+    for day in daily:
+        label = (
+            datetime.strptime(day["date"], "%Y-%m-%d").strftime("%d %b %Y")
+            if day["date"] else "Unknown date"
+        )
+        rows += f"<tr class='day'><td colspan='5'><b>{label}</b></td></tr>"
+        for order in day["orders"]:
+            rows += (
+                f"<tr><td>{order['order_no']}</td><td>{order.get('room_number') or ''}</td>"
+                f"<td>{order['status']}</td><td>{order['payment_status']}</td>"
+                f"<td style='text-align:right'>{float(order['total']):.2f}</td></tr>"
+            )
+        rows += (
+            f"<tr class='daytotal'><td colspan='4'>{label} food total "
+            f"(paid {day['paid_total']:.2f}, due {day['amount_due']:.2f})</td>"
+            f"<td style='text-align:right'>{day['food_total']:.2f}</td></tr>"
+        )
     qr = (
         f"<div id='qr'></div><script src='/qrcode.min.js'></script>"
         f"<script>new QRCode(document.getElementById('qr'),"
@@ -338,13 +406,14 @@ async def room_receipt(
         if upi else ""
     )
     return f"""<!doctype html><html><head><meta charset='utf-8'>
-    <title>Room food bill {booking_no}</title>
+    <title>Room food bill — Booking {booking['booking_no']}</title>
     <style>body{{font-family:Arial;max-width:640px;margin:24px auto;padding:0 16px}}
     table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}
-    .total{{font-size:22px;font-weight:bold;margin-top:16px}}#qr{{margin-top:16px}}</style>
+    .total{{font-size:22px;font-weight:bold;margin-top:16px}}#qr{{margin-top:16px}}
+    .day td{{background:#eee;font-size:15px}}.daytotal td{{font-weight:bold;border-top:2px solid #333}}</style>
     </head><body>
     <h1>Room food bill</h1>
-    <p>Booking: <b>{booking['booking_no']}</b><br>
+    <p>Booking ID: <b>{booking['booking_no']}</b><br>
     Guest: {booking['guest_name']}<br>
     Rooms: {', '.join(booking['rooms'])}</p>
     <table><thead><tr><th>Order</th><th>Room</th><th>Status</th><th>Payment</th><th>Total</th></tr></thead>

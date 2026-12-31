@@ -10,6 +10,8 @@
   var ORDERS    = {};
   var RECEIPT_CFG = {};
   var UPI_CFG   = {};
+  var knownCheckoutAlerts = {};
+  var checkoutAlertsSeeded = false;
   var _lastSig    = null;
 
   // Realtime state
@@ -59,6 +61,11 @@
 
   // Cosmetic badge timer — runs unconditionally, no network.
   setInterval(tickElapsedBadges, 60000);
+  // Checkout-time alerts do not generate a database event, so poll them even
+  // when realtime is healthy.
+  setInterval(function () {
+    if (!document.hidden) fetchRoomCheckoutAlerts();
+  }, 30000);
 
   function restaurant() {
     return document.getElementById('restaurant').value.trim() || 'demo';
@@ -345,9 +352,11 @@
     panel.style.display = 'block';
     var rows = delayed.map(function (x) {
       var o   = x.o;
-      var who = o.order_type === 'takeaway'
-        ? '\uD83E\uDD61 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway')
-        : 'Table ' + esc(o.table_number);
+      var who = o.order_type === 'room_service'
+        ? '🛏 ' + esc(o.booking_no || '') + (o.room_number ? ' · Room ' + esc(o.room_number) : '')
+        : o.order_type === 'takeaway'
+          ? '\uD83E\uDD61 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway')
+          : 'Table ' + esc(o.table_number);
       return "<div class='delayed-row'>" +
         "<span class='delayed-dot'>\uD83D\uDD34</span>" +
         "<span class='delayed-who'>" + who + '</span>' +
@@ -364,18 +373,82 @@
       "<div class='delayed-list'>" + rows + '</div>';
   }
 
+  function fetchRoomCheckoutAlerts() {
+    return sfetch('/manager/rooms/checkout-alerts?restaurant=' + encodeURIComponent(restaurant()))
+      .then(function (r) { return r.ok ? r.json() : { alerts: [] }; })
+      .then(function (data) {
+        var alerts = data.alerts || [];
+        renderRoomCheckoutAlerts(alerts);
+        return alerts;
+      })
+      .catch(function () { return []; });
+  }
+
+  function renderRoomCheckoutAlerts(alerts) {
+    var panel = document.getElementById('roomCheckoutPanel');
+    if (!panel) return;
+    var nowKnown = {};
+    alerts.forEach(function (a) { nowKnown[a.booking_no] = true; });
+    if (checkoutAlertsSeeded) {
+      alerts.forEach(function (a) {
+        if (!knownCheckoutAlerts[a.booking_no] && window.DineNotify) {
+          try {
+            window.DineNotify.showBanner(
+              '<strong>🛏 Checkout time passed</strong> &mdash; Booking ' +
+              esc(a.booking_no) + ' &mdash; check food bill status.',
+              'danger'
+            );
+          } catch (e) {}
+        }
+      });
+    }
+    knownCheckoutAlerts = nowKnown;
+    checkoutAlertsSeeded = true;
+
+    if (!alerts.length) { panel.style.display = 'none'; return; }
+    panel.style.display = 'block';
+    var rows = alerts.map(function (a) {
+      var when = new Date(a.check_out_at);
+      var whenTxt = isNaN(when.getTime()) ? '' : when.toLocaleString();
+      var due = Number(a.amount_due || 0);
+      return "<div class='delayed-row'>" +
+        "<span class='delayed-dot'>🛏</span>" +
+        "<span class='delayed-who'>Booking <b>" + esc(a.booking_no) + '</b>' +
+          (a.guest_name ? ' · ' + esc(a.guest_name) : '') +
+          (a.rooms && a.rooms.length ? ' · Room ' + esc(a.rooms.join(', ')) : '') +
+          '<small style="margin-left:8px">checkout ' + esc(whenTxt) + '</small></span>' +
+        "<span class='elapsed-badge " + (due > 0 ? 'elapsed-red' : 'elapsed-green') + "'>" +
+          (due > 0 ? money('₹', due) + ' due' : 'No food due') + '</span>' +
+        "<a class='room-alert-link' href='/rooms/bookings/" + encodeURIComponent(a.booking_no) +
+          "/receipt' target='_blank' rel='noopener'>Food bill</a>" +
+      '</div>';
+    }).join('');
+    panel.innerHTML =
+      "<div class='delayed-header'>" +
+        "<span>🛏 Checkout passed — check food bill before reusing room</span>" +
+        "<span class='delayed-count'>" + alerts.length + ' booking' + (alerts.length === 1 ? '' : 's') + '</span>' +
+      '</div>' +
+      "<div class='delayed-list'>" + rows + '</div>';
+  }
+
+  function orderGroupKey(o) {
+    if (o.booking_id) return 'booking:' + o.booking_id;
+    return o.session_id || '';
+  }
+
   function sessionGroups(orders) {
     var bySession = {};
     (orders || []).forEach(function (o) {
-      if (!o.session_id) return;
-      if (!bySession[o.session_id]) bySession[o.session_id] = [];
-      bySession[o.session_id].push(o);
+      var key = orderGroupKey(o);
+      if (!key) return;
+      if (!bySession[key]) bySession[key] = [];
+      bySession[key].push(o);
     });
-    Object.keys(bySession).forEach(function (sid) {
-      var members = bySession[sid];
+    Object.keys(bySession).forEach(function (key) {
+      var members = bySession[key];
       var billable = members.filter(function (o) { return o.status !== 'cancelled'; });
       var unpaid = billable.some(function (o) { return o.payment_status !== 'verified'; });
-      if (billable.length < 2 || !unpaid) delete bySession[sid];
+      if (billable.length < 2 || !unpaid) delete bySession[key];
     });
     return bySession;
   }
@@ -424,6 +497,9 @@
       table_number: first.table_number,
       customer_name: first.customer_name,
       zone: first.zone,
+      booking_id: first.booking_id,
+      booking_no: first.booking_no,
+      room_number: first.room_number,
       items: items,
       subtotal: active.reduce(function (sum, o) { return sum + Number(o.subtotal || 0); }, 0),
       tax: active.reduce(function (sum, o) { return sum + Number(o.tax || 0); }, 0),
@@ -438,19 +514,29 @@
   function renderSessionHeader(sessionId, members) {
     var bill = combinedBill(members);
     var unpaid = members.some(function (o) { return o.status !== 'cancelled' && o.payment_status !== 'verified'; });
+    var isBooking = members.some(function (o) { return o.booking_id; });
+    var first = members[0] || {};
+    var title = isBooking
+      ? '🛏 Booking ' + esc(first.booking_no || first.booking_id)
+      : 'Open table bill';
+    var sub = isBooking
+      ? 'Room ' + esc(first.room_number || first.table_number || '') + ' · ' + members.length + ' orders · ' +
+        members.map(function (o) { return esc(o.order_no); }).join(', ')
+      : 'Table ' + esc(bill.table_number) + ' · ' + members.length + ' orders · ' +
+        members.map(function (o) { return esc(o.order_no); }).join(', ');
+    var actions = isBooking
+      ? "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print food bill</button>"
+      : "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print combined receipt</button>" +
+        (unpaid ? "<button class='settle-session' data-session-id='" + esc(sessionId) + "'>✓ Mark session PAID</button>" : '');
     var wrapper = document.createElement('div');
     wrapper.className = 'session-bill';
     wrapper.innerHTML =
       "<div class='session-bill-head'>" +
-        "<div><div class='session-bill-title'>Open table bill</div>" +
-        "<div class='session-bill-sub'>Table " + esc(bill.table_number) + " · " + members.length + " orders · " +
-          members.map(function (o) { return esc(o.order_no); }).join(', ') + '</div></div>' +
+        "<div><div class='session-bill-title'>" + title + '</div>' +
+        "<div class='session-bill-sub'>" + sub + '</div></div>' +
         "<div class='session-bill-total'>" + money(bill.currency, bill.total) + '</div>' +
       '</div>' +
-      "<div class='session-bill-actions'>" +
-        "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print combined receipt</button>" +
-        (unpaid ? "<button class='settle-session' data-session-id='" + esc(sessionId) + "'>✓ Mark session PAID</button>" : '') +
-      '</div>' +
+      "<div class='session-bill-actions'>" + actions + '</div>' +
       "<div class='session-bill-orders'></div>";
     return wrapper;
   }
@@ -501,9 +587,12 @@
     orders.forEach(function (o) {
       ORDERS[o.id] = o;
       var cur  = o.currency;
-      var who  = o.order_type === 'takeaway'
-        ? '\uD83E\uDD61 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway')
-        : 'Table ' + esc(o.table_number);
+      var who  = o.order_type === 'room_service'
+        ? '🛏 ' + esc(o.booking_no || ('#' + o.booking_id)) +
+          (o.room_number ? ' · Room ' + esc(o.room_number) : '')
+        : o.order_type === 'takeaway'
+          ? '🥡 ' + (o.customer_name ? esc(o.customer_name) : 'Takeaway')
+          : 'Table ' + esc(o.table_number);
       var zone = o.zone ? "<div class='zone'>Zone: " + esc(o.zone) + '</div>' : '';
       var when = new Date(o.created_at);
       var whenTxt = isNaN(when.getTime()) ? esc(o.created_at) : when.toLocaleString();
@@ -549,13 +638,14 @@
             ? "<button class='cancel-order' data-id='" + esc(o.id) + "' data-order-no='" + esc(o.order_no) + "'>\u274C Cancel order</button>"
             : '') +
         '</div>';
-      var session = o.session_id && groupedSessions[o.session_id];
+      var groupKey = orderGroupKey(o);
+      var session = groupKey && groupedSessions[groupKey];
       if (session) {
-        if (!sessionContainers[o.session_id]) {
-          sessionContainers[o.session_id] = renderSessionHeader(o.session_id, session);
-          cardsEl.appendChild(sessionContainers[o.session_id]);
+        if (!sessionContainers[groupKey]) {
+          sessionContainers[groupKey] = renderSessionHeader(groupKey, session);
+          cardsEl.appendChild(sessionContainers[groupKey]);
         }
-        sessionContainers[o.session_id].querySelector('.session-bill-orders').appendChild(card);
+        sessionContainers[groupKey].querySelector('.session-bill-orders').appendChild(card);
       } else {
         cardsEl.appendChild(card);
       }
@@ -709,8 +799,11 @@
         (Number(o.tax) ? "<div class='r-row'><span></span><span>Tax: " + num(o.tax) + '</span></div>' : '') +
         "<div class='r-row'><span></span><span>Food Total: " + num(o.total) + '</span></div>';
     var who = o.order_type === 'takeaway'
-      ? ('Takeaway' + (o.customer_name ? ' \xB7 ' + esc(o.customer_name) : ''))
-      : ('Tbl: ' + esc(o.table_number));
+      ? ('Takeaway' + (o.customer_name ? ' · ' + esc(o.customer_name) : ''))
+      : o.order_type === 'room_service'
+        ? ('🛏 Booking ' + esc(o.booking_no || o.booking_id || '') +
+           (o.room_number ? ' · Room ' + esc(o.room_number) : ''))
+        : ('Tbl: ' + esc(o.table_number));
     var qrUri = upiUri(o.total);
     receiptEl.innerHTML =
       header +
@@ -741,6 +834,7 @@
   function load() {
     fetchReceiptCfg();
     fetchUpiCfg();
+    fetchRoomCheckoutAlerts();
     sfetch('/manager/orders?' + query())
       .then(function (r) { if (!r.ok) throw new Error('Load failed (' + r.status + ')'); return r.json(); })
       .then(function (data) {
@@ -755,6 +849,7 @@
   function quietLoad() {
     if (document.hidden) return;
     if (document.getElementById('modalBg').classList.contains('open')) return;
+    fetchRoomCheckoutAlerts();
     sfetch('/manager/orders?' + query())
       .then(function (r) { if (!r.ok) throw Error(); return r.json(); })
       .then(function (data) {

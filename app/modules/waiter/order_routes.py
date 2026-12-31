@@ -111,7 +111,7 @@ async def _require_table_access(
     Sections are the existing dining zones (AC, Non-AC, Outdoor, ...). Parcel
     orders are not tied to a section and remain available to all waiters.
     """
-    if order_type == "takeaway" or principal.get("role") in {"admin", "manager"}:
+    if order_type in {"takeaway", "room_service"} or principal.get("role") in {"admin", "manager"}:
         return
     allowed = await waiter_repo.has_table_access(
         db,

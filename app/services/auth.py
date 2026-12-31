@@ -99,6 +99,12 @@ def waiter_cookie_name() -> str:
 
 
 def auth_cookie_name_for_request(request: Request) -> str:
+    if request.url.path in {"/auth/me", "/auth/logout"}:
+        if (
+            not request.cookies.get(settings.auth_cookie_name)
+            and request.cookies.get(waiter_cookie_name())
+        ):
+            return waiter_cookie_name()
     return waiter_cookie_name() if _is_waiter_request(request) else settings.auth_cookie_name
 
 
@@ -106,12 +112,22 @@ def token_from_request(request: Request) -> Optional[str]:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
+    if request.url.path == "/events/board":
+        # Kitchen, manager and waiter share this SSE endpoint. A waiter
+        # session may be the only staff cookie in this browser.
+        return (
+            request.cookies.get(settings.auth_cookie_name)
+            or request.cookies.get(waiter_cookie_name())
+        )
     cookie_name = auth_cookie_name_for_request(request)
     token = request.cookies.get(cookie_name)
     if token is None and cookie_name != settings.auth_cookie_name:
         # Managers/admins may still use the waiter surface through the shared
         # staff cookie when they have not created a separate waiter session.
         token = request.cookies.get(settings.auth_cookie_name)
+    if token is None and cookie_name == settings.auth_cookie_name:
+        # Identity/logout fallback for a browser with only a waiter session.
+        token = request.cookies.get(waiter_cookie_name())
     return token
 
 

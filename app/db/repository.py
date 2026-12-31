@@ -2126,30 +2126,34 @@ async def list_manager_orders(
     """All orders for the manager dashboard, newest first, with optional
     status and date-range (inclusive, 'YYYY-MM-DD' UTC) filters."""
     params: Dict[str, Any] = {"rid": restaurant_id}
-    where = "restaurant_id = :rid"
+    where = "orders.restaurant_id = :rid"
     if status:
-        where += " AND status = :status"
+        where += " AND orders.status = :status"
         params["status"] = status
     # asyncpg binds by Python type, so pass real date objects (not strings):
     # a str here raises DataError ("'str' object has no attribute 'toordinal'").
     dfrom = _as_date(date_from)
     dto = _as_date(date_to)
     if dfrom is not None:
-        where += " AND created_at::date >= :dfrom"
+        where += " AND orders.created_at::date >= :dfrom"
         params["dfrom"] = dfrom
     if dto is not None:
-        where += " AND created_at::date <= :dto"
+        where += " AND orders.created_at::date <= :dto"
         params["dto"] = dto
     rows = (
         await session.execute(
             text(
                 f"""
-                SELECT id, order_no, session_id, order_type, table_number, customer_name,
-                       zone, items, subtotal, tax, total, currency, status,
-                       payment_status, created_at, tax_breakdown
+                SELECT orders.id, orders.order_no, orders.session_id,
+                       orders.order_type, orders.table_number, orders.customer_name,
+                       orders.zone, orders.items, orders.subtotal, orders.tax,
+                       orders.total, orders.currency, orders.status,
+                       orders.payment_status, orders.created_at, orders.tax_breakdown,
+                       orders.booking_id, orders.room_number, rb.booking_no
                 FROM orders
+                LEFT JOIN room_bookings rb ON rb.id = orders.booking_id
                 WHERE {where}
-                ORDER BY created_at DESC
+                ORDER BY orders.created_at DESC
                 """
             ),
             params,

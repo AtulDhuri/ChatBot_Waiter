@@ -12,6 +12,7 @@
   var creatingParcel = false;
   var sectionOpen = {};
   var tableQuery = '';
+  var roomChoice = {};
   var serveBusy = {};
   var billBusy = {};
   var cleanBusy = {};
@@ -48,9 +49,15 @@
   function qty(lines){ return lines.reduce(function(s,l){return s+l.q;},0); }
   function amount(lines){ return lines.reduce(function(s,l){ var m=S.dish(l.d); var p=l.p!=null?Number(l.p):(m?m.p:0); return s+l.q*p; },0); }
   function cart(k){ return carts[k] || (carts[k] = []); }
-  function sentOf(k){ return state.lines.filter(function(l){ return l.t===k; }); }
+  function isRoom(k){ return S.isRoomKey(k); }
+  function sentOf(k){ return isRoom(k) ? S.roomLines(k) : state.lines.filter(function(l){ return l.t===k; }); }
   function isParcel(k){ return k.charAt(0)==='P'; }
   function num(k){ return k.slice(1); }
+  function allLines(){ return (state.lines || []).concat(S.allRoomLines()); }
+  function lineLabel(l){
+    if(isRoom(l.t)) return '🛏 '+esc(l.booking_no || S.roomNo(l.t))+(l.room_number ? ' · Room '+esc(l.room_number) : '');
+    return esc(S.tableLabel(l.t));
+  }
 
   // Table life: free -> 🔥 in kitchen -> 🔔 take food -> 🍽 eating -> 🧾 bill -> 🧹 clean -> free
   function meta(k){ return (state.tables || {})[k] || {}; }
@@ -81,6 +88,18 @@
       '<span class="n">'+(isParcel(k)?'🥡'+num(k):num(k))+'</span><span class="s">'+sub+'</span>'+
       '<span class="amt">'+(amt?rs(amt):'&nbsp;')+'</span></button>';
   }
+  function roomTileState(b){
+    if(!Number(b.food_total || 0)) return 'free';
+    if(Number(b.amount_due || 0) > 0) return 'bill';
+    return 'eat';
+  }
+  function roomTileHtml(b){
+    var st = roomTileState(b), rooms = (b.rooms || []).join(', ');
+    var due = Number(b.amount_due || 0);
+    return '<button class="tbl room '+st+'" data-room="'+esc(S.roomKey(b.booking_no))+'" aria-label="Booking '+esc(b.booking_no)+'">'+
+      '<span class="n">🛏</span><span class="s">'+esc(b.booking_no)+'</span>'+
+      '<span class="amt">'+esc(rooms || 'No room')+(due?' · '+rs(due):'')+(b.checkout_overdue?' · ⚠ checkout passed':'')+'</span></button>';
+  }
   function parcelKeys(){
     var keys = {};
     state.lines.forEach(function(l){ if(isParcel(l.t)) keys[l.t]=1; });
@@ -89,13 +108,13 @@
     return Object.keys(keys).sort(function(a,b){ return num(a)-num(b); });
   }
   function readyBar(){
-    var ready = state.lines.filter(function(l){return l.st==='ready';}).sort(function(a,b){return a.at-b.at;});
+    var ready = allLines().filter(function(l){return l.st==='ready';}).sort(function(a,b){return a.at-b.at;});
     if(!ready.length) return '';
     return '<div class="readybar"><h3>🔔 Take food <span style="font-size:18px;opacity:.85">('+ready.length+')</span></h3><div class="rb-items">'+
       ready.map(function(l){
         var m = S.dish(l.d);
-        return '<span class="rb"><span class="tno">'+S.tableLabel(l.t)+'</span>'+l.q+'× <span class="e">'+m.e+'</span>'+
-          '<button class="sv" data-serve="'+l.id+'" aria-label="Served '+esc(m.n)+' to '+S.tableLabel(l.t)+'">▶ 🍽</button></span>';
+        return '<span class="rb"><span class="tno">'+lineLabel(l)+'</span>'+l.q+'× <span class="e">'+m.e+'</span>'+
+          '<button class="sv" data-serve="'+l.id+'" aria-label="Served '+esc(m.n)+' to '+lineLabel(l)+'">▶ 🍽</button></span>';
       }).join('')+'</div></div>';
   }
   function sectionIsOpen(name, assigned){
@@ -154,13 +173,20 @@
     }
     var parcelKeysList = parcelKeys();
     var parcelOpen = sectionIsOpen('__parcel__', true);
+    var roomList = S.roomBookings();
+    var roomsOpen = sectionIsOpen('__rooms__', true);
     $('v1body').innerHTML = readyBar() +
       '<div class="sec first">🪑 Tables</div>'+body+
       '<details class="section-acc" data-section="__parcel__"'+(parcelOpen?' open':'')+'>'+
         '<summary><span>🥡 Parcel</span><span class="sec-count">'+parcelKeysList.length+' parcel'+(parcelKeysList.length===1?'':'s')+'</span></summary>'+
         '<div class="tables">'+parcelKeysList.map(function(k){ return tileHtml(k, true); }).join('')+
           '<button class="tbl newp" id="newParcel" aria-label="New parcel"><span class="n">➕</span><span class="s">🥡</span><span class="amt">&nbsp;</span></button></div>'+
-      '</details>';
+      '</details>'+
+      (S.roomsEnabled() ?
+        '<details class="section-acc" data-section="__rooms__"'+(roomsOpen?' open':'')+'>'+
+          '<summary><span>🛏 Rooms</span><span class="sec-count">'+roomList.length+' booking'+(roomList.length===1?'':'s')+'</span></summary>'+
+          '<div class="tables">'+roomList.map(roomTileHtml).join('')+'</div>'+
+        '</details>' : '');
   }
 
   /* ---------------- page 2: order ---------------- */
@@ -214,26 +240,43 @@
       html += '<div class="grp-t">👨‍🍳 SENT TO KITCHEN</div>';
       // Ready first: that is what the waiter must act on.
       var order = {ready:0, cook:1, new:2, served:3};
+      var roomOrder = isRoom(openKey);
       html += sent.slice().sort(function(a,b){ return order[a.st]-order[b.st] || a.at-b.at; }).map(function(l){
         var m = S.dish(l.d);
-        var st = l.st==='ready' ? '<button class="st ready" data-serve="'+l.id+'" aria-label="Mark served">🔔 ▶ 🍽</button>'
+        var st = l.st==='ready' ? (roomOrder ? '<span class="st ready">🔔</span>' : '<button class="st ready" data-serve="'+l.id+'" aria-label="Mark served">🔔 ▶ 🍽</button>')
                : l.st==='served' ? '<span class="st served">🍽 ✓</span>'
                : '<span class="st '+l.st+'">'+ST_ICON[l.st]+'</span>';
         return '<div class="ln sent'+(l.st==='served'?' done':'')+'"><div class="r"><span class="q">'+l.q+'×</span><span class="e">'+m.e+'</span>'+
           '<span class="nm">'+esc(m.n)+'</span>'+st+
-          '<button class="again" data-again="'+l.id+'" aria-label="One more '+esc(m.n)+'">+1</button></div>'+lineTags(l.notes)+'</div>';
+          (roomOrder ? '' : '<button class="again" data-again="'+l.id+'" aria-label="One more '+esc(m.n)+'">+1</button>')+'</div>'+lineTags(l.notes)+'</div>';
       }).join('');
     }
     if(!html) html = '<div class="empty"><span class="big">👈</span>Tap pictures to add dishes</div>';
-    $('tkBody').innerHTML = html;
-    $('tkTitle').textContent = '🧾 ' + (isParcel(openKey) ? '🥡' : 'Table ') + num(openKey);
+    var roomPicker = '';
+    if(isRoom(openKey)){
+      var rb = S.roomBookingFor(openKey);
+      if(rb && rb.rooms && rb.rooms.length > 1){
+        var picked = roomChoice[rb.booking_no] || rb.rooms[0];
+        roomPicker = '<div class="room-pick">Deliver to <select id="roomPick">'+
+          rb.rooms.map(function(r){ return '<option value="'+esc(r)+'"'+(r===picked?' selected':'')+'>Room '+esc(r)+'</option>'; }).join('')+
+          '</select></div>';
+      }
+    }
+    $('tkBody').innerHTML = roomPicker + html;
+    $('tkTitle').textContent = '🧾 ' + (isRoom(openKey) ? '🛏 '+S.roomNo(openKey) : (isParcel(openKey) ? '🥡' : 'Table ') + num(openKey));
 
     var total = amount(sent) + amount(c);
     var send = '<button class="send" data-send="1"'+(newQ?'':' disabled')+'>'+(newQ?'<span class="badge">'+newQ+'</span>':'')+'▶ 👨‍🍳 Send</button>';
-    // Bill only once all food is served and nothing new is picked.
     var canBill = sent.length && !c.length && !inKitchen(openKey);
-    var billBtn = '<button class="billbtn" data-bill="1">🧾 Bill ▶ 💰</button>';
-    var main = canBill ? billBtn : send;
+    var main;
+    if(isRoom(openKey)){
+      main = canBill
+        ? '<button class="billbtn" data-room-bill="1">🧾 Food bill ▶</button>'
+        : send;
+    } else {
+      var billBtn = '<button class="billbtn" data-bill="1">🧾 Bill ▶ 💰</button>';
+      main = canBill ? billBtn : send;
+    }
     var hint = (sent.length && !c.length && inKitchen(openKey)) ? '<div class="hint">🧾 Bill after all food is 🍽 served</div>' : '';
     $('tkFoot').innerHTML = '<div class="sum"><span>Total</span><b>'+rs(total)+'</b></div>' + hint + main;
 
@@ -243,7 +286,12 @@
   }
   function renderOrder(bumpId){
     $('home').style.display=''; $('legend').style.display='none';
-    $('title').innerHTML = '<span class="tno">'+(isParcel(openKey)?'🥡 '+num(openKey):num(openKey))+'</span><small>'+(isParcel(openKey)?'Parcel':'Table')+'</small>';
+    if(isRoom(openKey)){
+      var rb = S.roomBookingFor(openKey);
+      $('title').innerHTML = '<span class="tno">🛏 '+esc(S.roomNo(openKey))+'</span><small>'+esc(rb ? rb.guest_name : 'Room service')+'</small>';
+    } else {
+      $('title').innerHTML = '<span class="tno">'+(isParcel(openKey)?'🥡 '+num(openKey):num(openKey))+'</span><small>'+(isParcel(openKey)?'Parcel':'Table')+'</small>';
+    }
     renderCats(); renderDishes(bumpId); renderTicket();
   }
 
@@ -413,6 +461,14 @@
     render();
   }
   function openTable(k){ S.setActiveTable(k); openKey=k; cat='top'; query=''; $('find').value=''; openLine=-1; sheet=false; show(2); $('menu').scrollTop=0; }
+  function openRoom(k){
+    var b = S.roomBookingFor(k);
+    if(!b){ toast('Booking not found'); return; }
+    if(b.checkout_overdue) toast('⚠ Checkout time has passed for this booking');
+    if(!roomChoice[b.booking_no]) roomChoice[b.booking_no] = (b.rooms && b.rooms[0]) || '';
+    openTable(k);
+    S.loadRoom(k).then(function(){ render(); }).catch(function(e){ toast('Could not load booking: '+e.message); });
+  }
 
   /* ---------------- actions ---------------- */
   var toastT;
@@ -434,11 +490,20 @@
   function sendOrder(){
     var k = openKey, c = cart(k); if(!c.length || sendOrder.busy) return;
     var n = qty(c), sentCart = c.slice();
+    var roomOrder = isRoom(k), booking = roomOrder ? S.roomBookingFor(k) : null;
+    if(roomOrder && !booking){ toast('This booking is no longer open'); return; }
+    var room = roomOrder ? (roomChoice[booking.booking_no] || (booking.rooms && booking.rooms[0]) || '') : '';
+    if(roomOrder && !room){ toast('Add a room to this booking first'); return; }
     sendOrder.busy = true;
-    S.sendOrder(k, c).then(function(res){
+    var request = roomOrder ? S.sendRoomOrder(k, room, c) : S.sendOrder(k, c);
+    request.then(function(res){
       carts[k] = []; openLine = -1; sheet = false;
       localParcels = localParcels.filter(function(x){ return x!==k; });
       beep(660); setTimeout(function(){beep(990);},150);
+      if(roomOrder){
+        toast('▶ 🛏 '+n+' sent to room '+room);
+        return S.loadRoom(k).then(function(){ return S.refreshRooms(); }).then(function(){ render(); });
+      }
       // Undo only takes back dishes the kitchen has not started yet.
       toast('▶ 👨‍🍳 '+n+' sent', function(){
         S.undoOrder(res.order_id).then(function(){
@@ -456,10 +521,10 @@
   function serve(id){
     if(serveBusy[id]) return;
     serveBusy[id] = true;
-    var line = state.lines.filter(function(l){return l.id===id;})[0]; if(!line) { delete serveBusy[id]; return; }
+    var line = allLines().filter(function(l){return l.id===id;})[0]; if(!line) { delete serveBusy[id]; return; }
     S.serve(id).then(function(){
       beep(1320);
-      toast('🍽 ✓ '+S.tableLabel(line.t)+' · '+line.q+'× '+S.dish(line.d).e, function(){
+      toast('🍽 ✓ '+lineLabel(line)+' · '+line.q+'× '+S.dish(line.d).e, function(){
         S.unserve(id).then(function(){ return S.refresh(); }).catch(function(e){
           toast('Undo failed: '+e.message);
         });
@@ -481,6 +546,15 @@
         .finally(function(){ creatingParcel = false; });
       return;
     }
+    if(b.id==='newRoomBooking'){
+      window.open('/rooms.html', '_blank');
+      return;
+    }
+    if(b.id==='newRoomBooking'){
+      window.open('/rooms.html', '_blank');
+      return;
+    }
+    if(d.room){ openRoom(d.room); return; }
     if(d.t){
       var ts = tState(d.t);
       if(ts==='clean'){ markClean(d.t); return; }
@@ -505,6 +579,10 @@
       if(d.qok){ applyQty(); return; }
     }
     // bill sheet
+    if(d.roomBill && openKey){
+      window.open('/rooms/bookings/'+encodeURIComponent(S.roomNo(openKey))+'/receipt','_blank');
+      return;
+    }
     if(d.bill){ sheet=false; renderTicket(); openBill(openKey); return; }
     if(d.billclose){ bill=null; renderBill(); return; }
     if(d.mode && bill){ bill.mode=d.mode; bill.given=0; renderBill(); return; }
@@ -568,6 +646,11 @@
   });
 
   // Preserve accordion open/closed state across realtime/poll re-renders.
+  document.addEventListener('change', function(e){
+    if(e.target && e.target.id === 'roomPick' && openKey && isRoom(openKey)){
+      roomChoice[S.roomNo(openKey)] = e.target.value;
+    }
+  });
   document.addEventListener('toggle', function(e){
     var el = e.target;
     if(el && el.classList && el.classList.contains('section-acc')){
@@ -577,17 +660,18 @@
   }, true);
 
   // Live updates from the kitchen: ring when something becomes ready.
-  function readyIds(s){ var o={}; s.lines.forEach(function(l){ if(l.st==='ready') o[l.id]=1; }); return o; }
+  function readyIds(s){ var o={}; allLines().forEach(function(l){ if(l.st==='ready') o[l.id]=1; }); return o; }
   knownReady = null;
   S.subscribe(function(s){
     state = s;
     var first = knownReady === null;
-    var now = readyIds(s), fresh = Object.keys(now).filter(function(id){ return !knownReady[id]; });
+    var now = readyIds(s);
+    var fresh = first ? [] : Object.keys(now).filter(function(id){ return !knownReady[id]; });
     knownReady = now;
     if(!first && fresh.length){
       beep(1040); setTimeout(function(){beep(1320);},180);
-      var l = s.lines.filter(function(x){ return x.id===+fresh[0]; })[0];
-      toast('🔔 '+S.tableLabel(l.t)+': '+l.q+'× '+S.dish(l.d).e+(fresh.length>1?'  +'+(fresh.length-1):''));
+      var l = allLines().filter(function(x){ return x.id===+fresh[0]; })[0];
+      toast('🔔 '+lineLabel(l)+': '+l.q+'× '+S.dish(l.d).e+(fresh.length>1?'  +'+(fresh.length-1):''));
     }
     // Don't re-render the order screen under the waiter's finger for kitchen-only
     // changes; the ticket part is cheap and safe to refresh.

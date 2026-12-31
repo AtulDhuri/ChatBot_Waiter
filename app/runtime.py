@@ -45,10 +45,10 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 # HTML pages owned by each standalone product. Shared JS/CSS/images are still
 # served by every app; only product pages are blocked across module boundaries.
 MODULE_PAGES = {
-    "customer": {"index.html"},
+    "customer": {"index.html", "modules.html"},
     "kitchen": {
         "kitchen.html", "kitchen-kot.html", "kitchen-login.html", "login.html",
-        "forgot-password.html", "reset-password.html",
+        "forgot-password.html", "reset-password.html", "modules.html",
     },
     "manager": {
         "manager.html", "manager-login.html", "login.html",
@@ -57,15 +57,15 @@ MODULE_PAGES = {
         "tables.html", "qr.html", "reports.html",
         "subscription.html", "subscription-success.html",
         "subscription-failed.html",
-        "settings.html", "staff.html",
+        "settings.html", "staff.html", "modules.html",
     },
     "waiter": {
         "waiter.html", "waiter-login.html",
-        "forgot-password.html", "reset-password.html",
+        "forgot-password.html", "reset-password.html", "modules.html",
     },
     "rooms": {
         "rooms.html", "rooms-login.html",
-        "forgot-password.html", "reset-password.html",
+        "forgot-password.html", "reset-password.html", "modules.html",
     },
 }
 
@@ -189,7 +189,7 @@ def create_app(
             "sales.html", "reports.html", "dishes.html", "categories.html",
             "tables.html", "settings.html", "staff.html", "availability.html",
             "qr.html", "departments.html",
-            "waiter.html", "rooms.html",
+            "waiter.html", "rooms.html", "modules.html",
         }
         if page_key not in protected:
             return await call_next(request)
@@ -216,6 +216,7 @@ def create_app(
                 "kitchen-kot.html": {"admin", "manager", "kitchen"},
                 "waiter.html": {"admin", "manager", "waiter"},
                 "rooms.html": {"admin", "manager", "waiter"},
+                "modules.html": {"admin", "manager"},
                 "availability.html": {"admin", "manager"},
                 "qr.html": {"admin", "manager"},
                 "dishes.html": {"admin", "manager"},

@@ -4,6 +4,7 @@
 
   var state = { bookings: [], menu: [], selected: null, detail: null };
   var orderRows = [];
+  var canManage = false;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -30,6 +31,7 @@
         '<b>' + esc(b.booking_no) + '</b> · ' + esc(b.guest_name) +
         '<div class="muted">' + esc((b.rooms || []).join(', ') || 'No room') + ' · ' + esc(b.status) + '</div>' +
         '<div class="muted">Food ' + money(b.food_total) + ' · Due ' + money(b.amount_due) + '</div>' +
+        (b.checkout_overdue ? '<div style="color:#f87171;font-weight:800">Checkout passed</div>' : '') +
         '</button>';
     }).join('') || '<p class="muted">No bookings yet.</p>';
   }
@@ -55,21 +57,34 @@
         '<td>' + esc(o.status) + '</td><td>' + esc(o.payment_status) + '</td>' +
         '<td>' + money(o.total) + '</td></tr>';
     }).join('') || '<tr><td colspan="5" class="muted">No food orders.</td></tr>';
+    var dailyRows = (d.daily || []).map(function (day) {
+      return '<tr><td>' + esc(day.date) + '</td><td>' + day.order_count + '</td>' +
+        '<td>' + money(day.food_total) + '</td><td>' + money(day.paid_total) + '</td>' +
+        '<td>' + money(day.amount_due) + '</td>' +
+        '<td>' + (canManage && day.amount_due > 0
+          ? '<button data-day-paid="' + esc(day.date) + '">Mark day paid</button>'
+          : '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="muted">No food orders.</td></tr>';
     $('detail').innerHTML =
       '<h2>' + esc(b.booking_no) + ' · ' + esc(b.guest_name) + '</h2>' +
-      '<p class="muted">Rooms: ' + esc((b.rooms || []).join(', ') || 'none') + ' · ' + esc(b.status) + '</p>' +
+      '<p class="muted">Rooms: ' + esc((b.rooms || []).join(', ') || 'none') + ' · ' + esc(b.status) +
+        (b.check_out_at ? ' · Checkout ' + esc(new Date(b.check_out_at).toLocaleString()) : '') + '</p>' +
+      (b.checkout_overdue ? '<p style="color:#f87171;font-weight:800">Checkout time has passed. Settle the food bill before adding new items.</p>' : '') +
       '<h3>New food order</h3>' +
       '<div class="row"><input id="orderRoom" placeholder="Room" value="' + esc((b.rooms || [])[0] || '') + '" /></div>' +
       '<div id="orderRows">' + orderRows.map(orderRowHtml).join('') + '</div>' +
       '<div class="row"><button class="secondary" id="addRow">Add dish</button>' +
       '<button id="sendOrder">Send to kitchen</button></div>' +
+      '<h3>Daily food bills</h3>' +
+      '<table class="orders"><thead><tr><th>Date</th><th>Orders</th><th>Food</th><th>Paid</th><th>Due</th><th></th></tr></thead>' +
+      '<tbody>' + dailyRows + '</tbody></table>' +
+      '<div class="total">Stay total: ' + money(t.food_total) + ' · Paid: ' + money(t.paid_total) + ' · Due: ' + money(t.amount_due) + '</div>' +
       '<h3>Food orders</h3>' +
       '<table class="orders"><thead><tr><th>Order</th><th>Room</th><th>Status</th><th>Payment</th><th>Total</th></tr></thead>' +
       '<tbody>' + orders + '</tbody></table>' +
-      '<div class="total">Food total: ' + money(t.food_total) + ' · Paid: ' + money(t.paid_total) + ' · Due: ' + money(t.amount_due) + '</div>' +
       '<div class="row">' +
       '<button class="secondary" id="printBill">Print food bill</button>' +
-      '<button id="markPaid">Mark paid</button>' +
+      '<button id="markPaid">Mark all paid</button>' +
       '<button class="danger" id="closeBooking">Close booking</button>' +
       '</div>';
   }
@@ -78,6 +93,9 @@
     return api('/rooms/bootstrap').then(function (data) {
       state.bookings = data.bookings || [];
       state.menu = data.menu || [];
+      canManage = !!data.canManage;
+      var panel = $('newBookingPanel');
+      if (panel) panel.style.display = canManage ? '' : 'none';
       renderBookings();
       if (state.selected) return selectBooking(state.selected);
     }).catch(showErr);
@@ -94,12 +112,15 @@
   }
 
   function createBooking() {
+    if (!canManage) { showErr(new Error('Only a manager can add room bookings.')); return; }
+    var checkIn = $('checkInAt').value;
+    var checkOut = $('checkOutAt').value;
     var body = {
       booking_no: $('bookingNo').value.trim(),
       guest_name: $('guestName').value.trim(),
       phone: $('phone').value.trim(),
-      check_in: $('checkIn').value || null,
-      check_out: $('checkOut').value || null,
+      check_in_at: checkIn ? new Date(checkIn).toISOString() : null,
+      check_out_at: checkOut ? new Date(checkOut).toISOString() : null,
       rooms: $('rooms').value.split(',').map(function (r) { return r.trim(); }).filter(Boolean),
     };
     api('/rooms/bookings', {
@@ -108,6 +129,7 @@
       body: JSON.stringify(body),
     }).then(function (b) {
       $('bookingNo').value = ''; $('guestName').value = ''; $('phone').value = ''; $('rooms').value = '';
+      $('checkInAt').value = ''; $('checkOutAt').value = '';
       return load().then(function () { return selectBooking(b.booking_no); });
     }).catch(showErr);
   }
@@ -126,6 +148,14 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ room_number: $('orderRoom').value.trim(), items: items }),
     }).then(function () { return selectBooking(state.selected); }).catch(showErr);
+  }
+
+  function markDayPaid(day) {
+    api('/rooms/bookings/' + encodeURIComponent(state.selected) + '/paid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'cash', date: day }),
+    }).then(function () { return load(); }).catch(showErr);
   }
 
   function markPaid() {
@@ -154,6 +184,7 @@
     if (e.target.id === 'sendOrder') { sendOrder(); return; }
     if (e.target.id === 'markPaid') { markPaid(); return; }
     if (e.target.id === 'closeBooking') { closeBooking(); return; }
+    if (e.target.getAttribute('data-day-paid')) { markDayPaid(e.target.getAttribute('data-day-paid')); return; }
     if (e.target.id === 'printBill') {
       window.open('/rooms/bookings/' + encodeURIComponent(state.selected) + '/receipt', '_blank');
     }

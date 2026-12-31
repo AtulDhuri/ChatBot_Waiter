@@ -8,7 +8,7 @@
   var path = location.pathname;
   var module = document.body.getAttribute('data-module') || (
     /^\/kitchen(?:\.html)?$/.test(path) ? 'kitchen' :
-    (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(path) ? 'manager' : '')
+    (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff|rooms|modules)(?:-success|-failed)?(?:\.html)?$/.test(path) ? 'manager' : '')
   );
   // True when the tenant has no active plan (never bought, expired or suspended).
   // Every nav option except Subscription is then shown disabled.
@@ -57,6 +57,8 @@
         ['Menu items',        '/dishes.html?r='       + encodeURIComponent(slug)],
         ['QR Codes',          '/qr.html?r='           + encodeURIComponent(slug)],
         ['Reports',           '/reports.html?r='      + encodeURIComponent(slug)],
+        ['Rooms',             '/rooms.html?r='        + encodeURIComponent(slug)],
+        ['Modules',           '/modules.html?r='      + encodeURIComponent(slug)],
         ['Staff',             '/settings.html']
       );
       if (role === 'admin') links.push(['Subscription', '/subscription.html?r=' + encodeURIComponent(slug)]);
@@ -70,6 +72,8 @@
       if (role === 'admin' || role === 'manager' || role === 'kitchen') links.push(['Kitchen', '/kitchen.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['QR Codes', '/qr.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['Reports', '/reports.html?r=' + encodeURIComponent(slug)]);
+      if (role === 'admin' || role === 'manager') links.push(['Rooms', '/rooms.html?r=' + encodeURIComponent(slug)]);
+      if (role === 'admin' || role === 'manager') links.push(['Modules', '/modules.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['Staff', '/settings.html']);
       if (role === 'admin') links.push(['Subscription', '/subscription.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin') links.push(['Departments', '/departments.html?r=' + encodeURIComponent(slug)]);

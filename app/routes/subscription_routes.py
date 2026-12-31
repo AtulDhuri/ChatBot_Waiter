@@ -80,6 +80,36 @@ async def subscription_modules(
     }
 
 
+class ModulesIn(BaseModel):
+    enabled: list[str] = Field(default_factory=list)
+
+
+@router.put("/subscription/modules")
+async def update_subscription_modules(
+    body: ModulesIn,
+    principal: Dict[str, Any] = Depends(require_staff_allow_expired),
+    db: AsyncSession = Depends(get_db),
+):
+    if principal.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only the restaurant admin can change modules.")
+    tenant_id = int(principal["tenantId"])
+    try:
+        values = await entitlements.set_modules(db, tenant_id, body.enabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    await audit(db, "MODULES_UPDATED", tenant_id=tenant_id,
+                detail={"enabled": [k for k, v in values.items() if v],
+                        "by": principal.get("userId")})
+    return {
+        "enabled": [code for code in entitlements.MODULE_CODES if values.get(code)],
+        "modules": await entitlements.module_catalog(db),
+        "dependencies": {
+            child: sorted(parents)
+            for child, parents in entitlements.MODULE_DEPENDENCIES.items()
+        },
+    }
+
+
 class CheckoutIn(BaseModel):
     planCode: str = Field(min_length=1, max_length=32)
 
