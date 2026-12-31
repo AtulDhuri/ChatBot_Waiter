@@ -35,11 +35,11 @@
     <hr />
     <div id="newBookingPanel">
       <h2>Add booking & rooms</h2>
-      <div class="row"><input id="bookingNo" placeholder="Booking number" /></div>
-      <div class="row"><input id="guestName" placeholder="Guest name" /></div>
-      <div class="row"><input id="phone" placeholder="Phone" /></div>
-      <div class="row"><input id="rooms" placeholder="Rooms (comma separated)" /></div>
-      <div class="row"><input id="checkInAt" type="datetime-local" title="Check-in time" /><input id="checkOutAt" type="datetime-local" title="Checkout time" /></div>
+      <div class="row"><input id="bookingNo" aria-label="Booking number" placeholder="Booking number" /></div>
+      <div class="row"><input id="guestName" aria-label="Guest name" placeholder="Guest name" /></div>
+      <div class="row"><input id="phone" aria-label="Phone" placeholder="Phone" /></div>
+      <div class="row"><input id="rooms" aria-label="Rooms, comma separated" placeholder="Rooms (comma separated)" /></div>
+      <div class="row"><input id="checkInAt" aria-label="Check-in time" type="datetime-local" title="Check-in time" /><input id="checkOutAt" aria-label="Checkout time" type="datetime-local" title="Checkout time" /></div>
       <button id="createBooking">Add booking</button>
     </div>
     <p id="err"></p>

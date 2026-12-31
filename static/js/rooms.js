@@ -42,9 +42,9 @@
         esc(m.name) + ' — ' + money(m.price) + '</option>';
     }).join('');
     return '<div class="item" data-row="' + row.key + '">' +
-      '<select data-item>' + opts + '</select>' +
-      '<input data-qty type="number" min="1" max="99" value="' + (row.qty || 1) + '" />' +
-      '<input data-note placeholder="Special request" value="' + esc(row.note || '') + '" />' +
+      '<select data-item aria-label="Dish">' + opts + '</select>' +
+      '<input data-qty aria-label="Quantity" type="number" min="1" max="99" value="' + (row.qty || 1) + '" />' +
+      '<input data-note aria-label="Special request" placeholder="Special request" value="' + esc(row.note || '') + '" />' +
       '</div>';
   }
 
@@ -71,7 +71,7 @@
         (b.check_out_at ? ' · Checkout ' + esc(new Date(b.check_out_at).toLocaleString()) : '') + '</p>' +
       (b.checkout_overdue ? '<p style="color:#f87171;font-weight:800">Checkout time has passed. Settle the food bill before adding new items.</p>' : '') +
       '<h3>New food order</h3>' +
-      '<div class="row"><input id="orderRoom" placeholder="Room" value="' + esc((b.rooms || [])[0] || '') + '" /></div>' +
+      '<div class="row"><input id="orderRoom" aria-label="Room" placeholder="Room" value="' + esc((b.rooms || [])[0] || '') + '" /></div>' +
       '<div id="orderRows">' + orderRows.map(orderRowHtml).join('') + '</div>' +
       '<div class="row"><button class="secondary" id="addRow">Add dish</button>' +
       '<button id="sendOrder">Send to kitchen</button></div>' +
@@ -150,19 +150,27 @@
     }).then(function () { return selectBooking(state.selected); }).catch(showErr);
   }
 
+  function askMode() {
+    return window.prompt('Payment mode: cash, upi, card or other', 'cash');
+  }
+
   function markDayPaid(day) {
+    var mode = askMode();
+    if (!mode) return;
     api('/rooms/bookings/' + encodeURIComponent(state.selected) + '/paid', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payment_method: 'cash', date: day }),
+      body: JSON.stringify({ payment_method: mode, date: day }),
     }).then(function () { return load(); }).catch(showErr);
   }
 
   function markPaid() {
+    var mode = askMode();
+    if (!mode) return;
     api('/rooms/bookings/' + encodeURIComponent(state.selected) + '/paid', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payment_method: 'cash' }),
+      body: JSON.stringify({ payment_method: mode }),
     }).then(function () { return load(); }).catch(showErr);
   }
 

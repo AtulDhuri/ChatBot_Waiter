@@ -19,7 +19,7 @@
       var p = location.pathname;
       if (/^\/kitchen(?:\.html)?$/.test(p)) return '/kitchen-login';
       if (/^\/waiter(?:\.html)?$/.test(p)) return '/waiter-login';
-      if (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(p)) return '/manager-login';
+      if (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|ca-reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(p)) return '/manager-login';
       return '/login.html';
     }
     return fetch(url, opts).then(function (r) {
@@ -30,7 +30,7 @@
       if (r.status === 402) {
         // Managers and admins can renew from the manager module. Other
         // portals return to their own login with an explanatory reason.
-        var managerPage = /^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(location.pathname);
+        var managerPage = /^\/(?:manager|availability|dishes|categories|tables|qr|reports|ca-reports|subscription|settings|staff)(?:-success|-failed)?(?:\.html)?$/.test(location.pathname);
         window.location.href = managerPage ? '/subscription.html' : loginUrl() + '?reason=subscription_expired';
         throw new Error('Subscription required');
       }

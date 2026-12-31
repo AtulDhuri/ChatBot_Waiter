@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import invoicing
+
 
 def _safe_tz(name: str):
     """Return (tzinfo, tz_name), falling back to UTC when tzdata is absent."""
@@ -83,6 +85,23 @@ async def set_rooms(db: AsyncSession, booking_id: int, rooms: Iterable[str]) -> 
     return clean
 
 
+async def _due(db: AsyncSession, order_ids: List[int], fallback: float) -> float:
+    """Outstanding amount, allowing for part-paid invoices."""
+    if not order_ids:
+        return fallback
+    rid = (await db.execute(
+        text("SELECT restaurant_id FROM orders WHERE id = :id"), {"id": order_ids[0]}
+    )).scalar_one()
+    due = await invoicing.amount_due(db, rid, order_ids)
+    return fallback if due is None else float(due)
+
+
+async def _booking_order_ids(db: AsyncSession, booking_id: int) -> List[int]:
+    return [int(i) for i in (await db.execute(
+        text("SELECT id FROM orders WHERE booking_id = :bid ORDER BY id"), {"bid": booking_id}
+    )).scalars()]
+
+
 async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, Any]]:
     rows = (await db.execute(text("""
         SELECT id, booking_no, guest_name, phone, check_in, check_out,
@@ -119,7 +138,8 @@ async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, 
         booking["rooms"] = by_booking.get(bid, [])
         row = totals_by_id.get(bid)
         booking["food_total"] = float(row["food_total"]) if row else 0.0
-        booking["amount_due"] = float(row["amount_due"]) if row else 0.0
+        booking["amount_due"] = await _due(
+            db, await _booking_order_ids(db, bid), float(row["amount_due"]) if row else 0.0)
     return bookings
 
 
@@ -240,10 +260,12 @@ async def booking_totals(db: AsyncSession, booking_id: int) -> Dict[str, float]:
             ), 0) AS amount_due
         FROM orders WHERE booking_id = :bid
     """), {"bid": booking_id})).mappings().first()
+    food = float(row["food_total"])
+    due = await _due(db, await _booking_order_ids(db, booking_id), float(row["amount_due"]))
     return {
-        "food_total": float(row["food_total"]),
-        "paid_total": float(row["paid_total"]),
-        "amount_due": float(row["amount_due"]),
+        "food_total": food,
+        "paid_total": max(round(food - due, 2), 0.0),
+        "amount_due": due,
     }
 
 
@@ -268,6 +290,11 @@ async def checkout_alerts(db: AsyncSession, restaurant_id: int) -> List[Dict[str
         GROUP BY rb.id
         ORDER BY rb.check_out_at, rb.id
     """), {"rid": restaurant_id})).mappings().all()
+    dues = {
+        int(row["id"]): await _due(
+            db, await _booking_order_ids(db, int(row["id"])), float(row["amount_due"]))
+        for row in rows
+    }
     return [
         {
             "id": int(row["id"]),
@@ -276,7 +303,7 @@ async def checkout_alerts(db: AsyncSession, restaurant_id: int) -> List[Dict[str
             "check_out_at": row["check_out_at"],
             "rooms": [str(room) for room in (row["rooms"] or [])],
             "food_total": float(row["food_total"]),
-            "amount_due": float(row["amount_due"]),
+            "amount_due": dues[int(row["id"])],
             "order_count": int(row["order_count"]),
         }
         for row in rows
@@ -341,38 +368,36 @@ async def booking_daily_bills(
             group["paid_total"] += total
         else:
             group["amount_due"] += total
+    for group in groups.values():
+        due = await _due(db, [int(o["id"]) for o in group["orders"]], group["amount_due"])
+        group["amount_due"] = due
+        group["paid_total"] = max(round(group["food_total"] - due, 2), 0.0)
     return [groups[key] for key in sorted(groups)]
-async def mark_paid(
+async def unpaid_order_ids(
     db: AsyncSession,
     booking_id: int,
     *,
     day: Optional[str] = None,
     timezone: str = "UTC",
 ) -> List[int]:
-    if day:
-        candidates = (await db.execute(text("""
-            SELECT id, created_at FROM orders
-            WHERE booking_id = :bid
-              AND status <> 'cancelled'
-              AND payment_status <> 'verified'
-        """), {"bid": booking_id})).mappings().all()
-        ids = [
-            int(row["id"]) for row in candidates
-            if _local_day(row["created_at"], timezone) == day
-        ]
-        if not ids:
-            return []
-        rows = (await db.execute(text("""
-            UPDATE orders SET payment_status = 'verified', updated_at = now()
-            WHERE id = ANY(:ids)
-            RETURNING id
-        """), {"ids": ids})).scalars().all()
-    else:
-        rows = (await db.execute(text("""
-            UPDATE orders SET payment_status = 'verified', updated_at = now()
-            WHERE booking_id = :bid
-              AND status <> 'cancelled'
-              AND payment_status <> 'verified'
-            RETURNING id
-        """), {"bid": booking_id})).scalars().all()
-    return [int(row) for row in rows]
+    """Unpaid orders of a booking, optionally only those of one local day."""
+    rows = (await db.execute(text("""
+        SELECT id, created_at FROM orders
+        WHERE booking_id = :bid
+          AND status <> 'cancelled'
+          AND payment_status <> 'verified'
+        ORDER BY id
+    """), {"bid": booking_id})).mappings().all()
+    return [
+        int(row["id"]) for row in rows
+        if not day or _local_day(row["created_at"], timezone) == day
+    ]
+
+
+async def mark_paid(db: AsyncSession, order_ids: List[int]) -> None:
+    if not order_ids:
+        return
+    await db.execute(text("""
+        UPDATE orders SET payment_status = 'verified', updated_at = now()
+        WHERE id = ANY(:ids)
+    """), {"ids": order_ids})

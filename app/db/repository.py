@@ -964,8 +964,14 @@ async def _lock_order(session: AsyncSession, order_id: Any) -> None:
     )
 
 
-def _recompute_order_total(
-    restaurant_id: int, items: List[Dict[str, Any]]
+async def _ensure_not_invoiced(session: AsyncSession, order_id: int) -> None:
+    from app.services.invoicing import ensure_not_invoiced
+
+    await ensure_not_invoiced(session, order_id)
+
+
+async def _recompute_order_total(
+    session: AsyncSession, restaurant_id: int, items: List[Dict[str, Any]]
 ) -> tuple[float, float, float, Dict[str, Any]]:
     """Recompute subtotal/tax/total from non-cancelled order items.
 
@@ -974,8 +980,9 @@ def _recompute_order_total(
     the order so later rate changes never alter past bills.
     """
     from app.services.billing import KINDS, summarize
+    from app.services.tax_profile import rules_for
 
-    s = summarize(items)  # ignores items with status == "cancelled"
+    s = summarize(items, await rules_for(session, restaurant_id))  # ignores items with status == "cancelled"
     return s["subtotal"], s["tax"], s["total"], {k: s[k] for k in KINDS}
 
 
@@ -1439,7 +1446,7 @@ async def _refresh_order_from_items(
     items = await get_order_items(session, order_id)
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total, breakdown = _recompute_order_total(restaurant_id, items)
+    subtotal, tax, total, breakdown = await _recompute_order_total(session, restaurant_id, items)
 
     await session.execute(
         text(
@@ -1570,8 +1577,9 @@ async def cancel_item(
     refund_required: bool = False,
     refund_amount: float = 0.0,
     refund_policy: Optional[str] = None,
+    allowed: tuple = (ITEM_PENDING, ITEM_ACCEPTED),
 ) -> Optional[Dict[str, Any]]:
-    """Cancel a single order item (only when pending or accepted).
+    """Cancel a single order item (by default only when pending or accepted).
 
     Records cancellation timestamps/actor/reason, writes history +
     item_cancellations, then recomputes the parent order. Returns the item
@@ -1585,6 +1593,7 @@ async def cancel_item(
                        oi.quantity AS previous_quantity, oi.line_total
                 FROM order_items oi
                 WHERE oi.id = :id
+                FOR UPDATE
                 """
             ),
             {"id": order_item_id},
@@ -1592,8 +1601,11 @@ async def cancel_item(
     ).mappings().first()
     if not row:
         return None
-    if row["status"] not in (ITEM_PENDING, ITEM_ACCEPTED):
-        return None  # blocked once preparing/ready/served
+    if row["status"] not in allowed:
+        return None  # by default blocked once preparing/ready/served
+
+    await _lock_order(session, row["order_id"])
+    await _ensure_not_invoiced(session, row["order_id"])
 
     previous_status = row["status"]
     previous_quantity = int(row["previous_quantity"] or 1)
@@ -1685,7 +1697,7 @@ async def cancel_item(
     items = await get_order_items(session, row["order_id"])
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = await _recompute_order_total(session, row["restaurant_id"], items)
 
     await session.execute(
         text(
@@ -1731,6 +1743,7 @@ async def reduce_item_quantity(
                        oi.quantity, oi.price, oi.line_total
                 FROM order_items oi
                 WHERE oi.id = :id
+                FOR UPDATE
                 """
             ),
             {"id": order_item_id},
@@ -1740,6 +1753,9 @@ async def reduce_item_quantity(
         return None
     if row["status"] not in (ITEM_PENDING, ITEM_ACCEPTED):
         return None
+
+    await _lock_order(session, row["order_id"])
+    await _ensure_not_invoiced(session, row["order_id"])
 
     old_qty = int(row["quantity"] or 1)
     if new_quantity >= old_qty:
@@ -1803,7 +1819,7 @@ async def reduce_item_quantity(
     items = await get_order_items(session, row["order_id"])
     statuses = [it["status"] for it in items]
     order_status = _compute_order_status(statuses)
-    subtotal, tax, total, breakdown = _recompute_order_total(row["restaurant_id"], items)
+    subtotal, tax, total, breakdown = await _recompute_order_total(session, row["restaurant_id"], items)
 
     await session.execute(
         text(
@@ -1924,22 +1940,23 @@ async def cancel_all_order_items(
     session: AsyncSession, order_id: int,
     cancelled_by: Optional[int] = None, cancelled_by_role: Optional[str] = None,
     reason: Optional[str] = None,
+    allowed: tuple = (ITEM_PENDING, ITEM_ACCEPTED),
 ) -> int:
-    """Cancel every non-terminal item in an order (used by order-level cancel).
+    """Cancel every item of an order whose status is in ``allowed``.
 
     Returns the number of items actually cancelled.
     """
     items = await get_order_items(session, order_id)
     count = 0
     for it in items:
-        if it.get("status") in TERMINAL_ITEM_STATUSES:
+        if it.get("status") not in allowed:
             continue
-        await cancel_item(
+        if await cancel_item(
             session, it["id"],
             cancelled_by=cancelled_by, cancelled_by_role=cancelled_by_role,
-            reason=reason or "order cancelled",
-        )
-        count += 1
+            reason=reason or "order cancelled", allowed=allowed,
+        ):
+            count += 1
     return count
 
 
@@ -2149,9 +2166,12 @@ async def list_manager_orders(
                        orders.zone, orders.items, orders.subtotal, orders.tax,
                        orders.total, orders.currency, orders.status,
                        orders.payment_status, orders.created_at, orders.tax_breakdown,
-                       orders.booking_id, orders.room_number, rb.booking_no
+                       orders.booking_id, orders.room_number, rb.booking_no,
+                       inv.invoice_number
                 FROM orders
                 LEFT JOIN room_bookings rb ON rb.id = orders.booking_id
+                LEFT JOIN invoice_orders io ON io.order_id = orders.id AND io.active
+                LEFT JOIN invoices inv ON inv.id = io.invoice_id
                 WHERE {where}
                 ORDER BY orders.created_at DESC
                 """

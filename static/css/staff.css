@@ -11,6 +11,7 @@ input, select, button { width: 100%; box-sizing: border-box; padding: 11px; marg
 button { background: #1769e0; color: white; border: 0; font-weight: 700; cursor: pointer; }
 .full { grid-column: 1/-1; }
 .msg { color: #b42318; min-height: 20px; }
+.table-scroll { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; }
 .table td, .table th { text-align: left; padding: 11px 6px; border-bottom: 1px solid #edf0f4; }
 .small { width: auto; padding: 7px 9px; display: inline-block; }

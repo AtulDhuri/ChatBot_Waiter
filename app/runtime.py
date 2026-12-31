@@ -54,7 +54,7 @@ MODULE_PAGES = {
         "manager.html", "manager-login.html", "login.html",
         "forgot-password.html", "reset-password.html",
         "availability.html", "dishes.html", "categories.html",
-        "tables.html", "qr.html", "reports.html",
+        "tables.html", "qr.html", "reports.html", "ca-reports.html",
         "subscription.html", "subscription-success.html",
         "subscription-failed.html",
         "settings.html", "staff.html", "modules.html",
@@ -74,7 +74,7 @@ _BILLING_PAGES = {
 }
 
 _STAFF_API_PREFIXES = (
-    "/manager", "/reports", "/crawl", "/staff", "/orders", "/close-table",
+    "/manager", "/reports", "/invoicing", "/crawl", "/staff", "/orders", "/close-table",
     "/qr/token", "/events/board", "/kitchen",
     "/waiter",
 )
@@ -152,7 +152,9 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
+        # "*" serves the embedded widget, which sends no cookies. Allowing
+        # credentials there would let any site act as a signed-in user.
+        allow_credentials=settings.cors_origin_list != ["*"],
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -167,10 +169,15 @@ def create_app(
             "dashboard", "setup", "subscription", "subscription-success",
             "subscription-failed", "billing", "admin", "manager", "kitchen",
             "sales", "reports", "dishes", "categories", "tables", "settings",
-            "staff", "availability", "qr",
+            "staff", "availability", "qr", "ca-reports",
             "waiter", "rooms",
         }
-        is_html_page = page.endswith(".html") or page in clean_aliases
+        # Aliases match whole paths only, so API paths such as
+        # /reports/dashboard are left alone. /reports and /staff are APIs.
+        alias = path.strip("/")
+        is_html_page = page.endswith(".html") or (
+            alias in clean_aliases - {"reports", "staff"}
+        )
         if not is_html_page:
             return await call_next(request)
 
@@ -188,7 +195,7 @@ def create_app(
             "kitchen-kot.html",
             "sales.html", "reports.html", "dishes.html", "categories.html",
             "tables.html", "settings.html", "staff.html", "availability.html",
-            "qr.html", "departments.html",
+            "qr.html", "departments.html", "ca-reports.html",
             "waiter.html", "rooms.html", "modules.html",
         }
         if page_key not in protected:
@@ -212,6 +219,7 @@ def create_app(
                 "admin.html": {"admin"},
                 "manager.html": {"admin", "manager"},
                 "reports.html": {"admin", "manager"},
+                "ca-reports.html": {"admin", "manager"},
                 "kitchen.html": {"admin", "manager", "kitchen"},
                 "kitchen-kot.html": {"admin", "manager", "kitchen"},
                 "waiter.html": {"admin", "manager", "waiter"},

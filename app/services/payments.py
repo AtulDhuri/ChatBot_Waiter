@@ -12,6 +12,10 @@ from __future__ import annotations
 from urllib.parse import quote
 from typing import Optional
 
+from sqlalchemy import text
+
+from app.config import settings
+
 
 def build_upi_uri(
     payee_vpa: str,
@@ -43,6 +47,24 @@ def build_upi_uri(
         f"{k}={quote(str(v), safe='@' if k == 'pa' else '')}" for k, v in params
     )
     return f"upi://pay?{query}"
+
+
+async def outlet_upi(db, restaurant) -> tuple[str, str]:
+    """(VPA, payee name) for an outlet; ("", "") when it has none.
+
+    The .env payee is used only while the server has a single outlet. With
+    more than one it would send a business's money to someone else.
+    """
+    if not restaurant:
+        return "", ""
+    name = restaurant.get("upi_name") or ""
+    if restaurant.get("upi_vpa"):
+        return restaurant["upi_vpa"], name or restaurant.get("name") or settings.restaurant_name
+    outlets = (await db.execute(text("SELECT count(*) FROM restaurants"))).scalar_one()
+    if outlets != 1 or not settings.upi_vpa:
+        return "", ""
+    return settings.upi_vpa, (
+        name or settings.upi_payee_name or restaurant.get("name") or settings.restaurant_name)
 
 
 def is_valid_vpa(vpa: Optional[str]) -> bool:

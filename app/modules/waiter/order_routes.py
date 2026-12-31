@@ -19,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db import repository as repo
 from app.modules.waiter import repository as waiter_repo
+from app.routes import invoice_routes
 from app.routes.deps import get_db, require_staff
-from app.services import billing, payments, pricing
+from app.services import billing, invoicing, payments, pricing, tax_profile
 from app.services.auth import audit
 
 router = APIRouter(tags=["waiter"])
@@ -327,15 +328,10 @@ async def waiter_bootstrap(
             "state": states.get(key, {}),
         })
 
-    vpa = rest.get("upi_vpa") or settings.upi_vpa
-    payee_name = (
-        rest.get("upi_name")
-        or settings.upi_payee_name
-        or rest.get("name")
-        or settings.restaurant_name
-    )
+    vpa, payee_name = await payments.outlet_upi(db, rest)
     upi_configured = payments.is_valid_vpa(vpa)
     bills: Dict[str, Dict[str, Any]] = {}
+    rules = await tax_profile.rules_for(db, rid)
     for key, table_lines in lines_by_table.items():
         summary = billing.summarize([
             {
@@ -343,9 +339,18 @@ async def waiter_bootstrap(
                 "item_type": line["it"],
             }
             for line in table_lines
-        ])
-        total = float(summary["total"])
+        ], rules)
+        total = tax_profile.payable(summary["total"], rules)
+        # Part payments and earlier collections reduce what is still owed.
+        table_number, _order_type = _table_parts(key)
+        orders = await waiter_repo.active_orders_for_table(db, rid, table_number)
+        due = await invoicing.amount_due(db, rid, [int(o["id"]) for o in orders])
+        paid = 0.0
+        if due is not None:
+            paid = max(round(total - float(due), 2), 0.0)
+            total = float(due)
         bills[key] = {
+            "paid": paid,
             "sub": summary["subtotal"],
             "cgst": round(summary["tax"] / 2, 2),
             "sgst": round(summary["tax"] - round(summary["tax"] / 2, 2), 2),
@@ -437,7 +442,7 @@ async def waiter_create_order(
             "item_type": billing.classify_item(row.get("category"), row["name"]),
         })
 
-    bill = billing.calculate_bill(cart)
+    bill = billing.calculate_bill(cart, await tax_profile.rules_for(db, rid))
     for line, source in zip(bill["line_items"], cart):
         line["menu_item_id"] = source["menu_item_id"]
         line["item_type"] = source["item_type"]
@@ -660,7 +665,13 @@ async def waiter_mark_paid(
             detail="All food must be served before payment.",
         )
 
-    total = round(sum(float(o["total"]) for o in orders), 2)
+    # Orders already verified were collected earlier; do not count them again.
+    due = [o for o in orders if o["payment_status"] != "verified"]
+    total = round(sum(float(o["total"]) for o in due), 2)
+    settled = await invoicing.settle_orders(
+        db, rid, [int(o["id"]) for o in due], body.payment_method, principal)
+    if settled is not None:
+        total = float(settled["collected"])
     await db.execute(
         text(
             """
@@ -694,6 +705,7 @@ async def waiter_mark_paid(
         "order_no": orders[0]["order_no"],
         "order_ids": order_ids,
         "total": total,
+        "invoices": settled["invoices"] if settled else [],
     }
 
 
@@ -711,6 +723,34 @@ async def waiter_mark_clean(
     return {"ok": True}
 
 
+@router.get("/waiter/receipt", response_class=HTMLResponse)
+async def waiter_settled_receipt(
+    order_ids: str,
+    db: AsyncSession = Depends(get_db),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Official invoice of a table that has just been paid and closed."""
+    _require_waiter(principal)
+    rid = int(principal["outletId"])
+    try:
+        ids = sorted({int(v) for v in order_ids.split(",") if v})[:200]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid order list.") from exc
+    rows = (await db.execute(
+        text("SELECT table_number, order_type FROM orders "
+             "WHERE restaurant_id = :rid AND id = ANY(:ids) AND order_type <> 'room_service'"),
+        {"rid": rid, "ids": ids},
+    )).all()
+    if not ids or len(rows) != len(ids):
+        raise HTTPException(status_code=404, detail="Order not found.")
+    for table_number, order_type in set((r[0], r[1]) for r in rows):
+        await _require_table_access(db, principal, table_number, order_type)
+    html = await invoice_routes.render_order_receipts(db, rid, ids)
+    if html is None:
+        raise HTTPException(status_code=409, detail="Invoicing is not configured.")
+    return HTMLResponse(html)
+
+
 @router.get("/waiter/tables/{table_key}/receipt", response_class=HTMLResponse)
 async def waiter_receipt(
     table_key: str,
@@ -725,6 +765,9 @@ async def waiter_receipt(
     orders = await waiter_repo.active_orders_for_table(db, rid, table_number)
     if not orders:
         raise HTTPException(status_code=404, detail="No active order for this table.")
+    html = await invoice_routes.render_order_receipts(db, rid, [int(o["id"]) for o in orders])
+    if html is not None:
+        return HTMLResponse(html)
     items: List[Dict[str, Any]] = []
     for order in orders:
         items.extend(await repo.get_order_items(db, int(order["id"])))
@@ -733,7 +776,8 @@ async def waiter_receipt(
         for it in items
         if it["status"] != "cancelled"
     ])
-    bill = {"line_items": items, **summary, "currency": settings.currency}
+    live = [it for it in items if it["status"] != "cancelled"]
+    bill = {"line_items": live, **summary, "currency": settings.currency}
     html = billing.render_invoice_html(
         bill, table_number, rest.get("name") or settings.restaurant_name
     )

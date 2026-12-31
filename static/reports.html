@@ -21,7 +21,7 @@
       </div>
     </header>
     <section class="filters">
-      <div class="filter-group"><label>Outlet</label><input id="outlet" type="text" value="demo" readonly title="Scoped to your merchant outlet" /></div>
+      <div class="filter-group"><label for="outlet">Outlet</label><input id="outlet" type="text" value="demo" readonly title="Scoped to your merchant outlet" /></div>
       <div class="filter-group"><label>Date range</label>
         <div class="range-buttons">
           <button data-range="today">Today</button>
@@ -30,8 +30,8 @@
           <button data-range="custom">Custom</button>
         </div>
       </div>
-      <div class="filter-group"><label>From</label><input id="from" type="date" /></div>
-      <div class="filter-group"><label>To</label>  <input id="to"   type="date" /></div>
+      <div class="filter-group"><label for="from">From</label><input id="from" type="date" /></div>
+      <div class="filter-group"><label for="to">To</label>  <input id="to"   type="date" /></div>
       <button class="btn primary" id="apply">Apply filters</button>
     </section>
     <section class="kpis" id="kpis">
@@ -63,7 +63,7 @@
         <div class="table-head">
           <div><h2>Sales summary</h2><div class="card-note">Daily performance</div></div>
           <div class="table-tools">
-            <input class="search" id="search" placeholder="Search dates or values…" />
+            <input class="search" id="search" aria-label="Search dates or values" placeholder="Search dates or values…" />
             <button class="btn" id="csv">CSV</button>
             <button class="btn" id="excel">Excel</button>
           </div>

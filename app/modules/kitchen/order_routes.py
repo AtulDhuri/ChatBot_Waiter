@@ -240,17 +240,21 @@ async def cancel_order_endpoint(
     """Cancel every non-terminal item in an order (kitchen or manager)."""
     order = await fetch_order(db, order_id)
     require_tenant(_principal, order["restaurant_id"])
+    allowed = (repo.ITEM_PENDING, repo.ITEM_ACCEPTED, repo.ITEM_PREPARING, repo.ITEM_READY)
+    if _principal.get("role") in {"admin", "manager"}:
+        allowed += (repo.ITEM_SERVED,)
+    elif any(it["status"] == repo.ITEM_SERVED for it in (order.get("order_items") or [])):
+        raise HTTPException(
+            status_code=409, detail="Food has been served. Ask a manager to cancel this order.")
     count = await repo.cancel_all_order_items(
         db, order_id,
         cancelled_by=_principal.get("userId"),
         cancelled_by_role=_principal.get("role"),
         reason="order cancelled",
+        allowed=allowed,
     )
-    if count == 0 and all(
-        it["status"] in repo.TERMINAL_ITEM_STATUSES
-        for it in (order.get("order_items") or [])
-    ):
-        raise HTTPException(status_code=409, detail="All items already terminal.")
+    if count == 0:
+        raise HTTPException(status_code=409, detail="The order is already cancelled.")
     updated = await repo.get_order(db, order_id)
     return to_order_with_items(updated)
 

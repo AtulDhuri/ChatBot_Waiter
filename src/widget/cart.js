@@ -30,10 +30,23 @@ export function refreshMenuRows() {
   menuRows = live;
 }
 
+// Must match MAX_QTY_PER_ITEM on the server, which rejects anything higher.
+export var MAX_QTY = 99;
+
+export function overLimit(name, qty) {
+  var line = findCartItem(name);
+  return (line ? line.quantity : 0) + qty > MAX_QTY;
+}
+
+export function limitMessage(name) {
+  return "You can order up to " + MAX_QTY + " of " + name + ".";
+}
+
 export function addToCart(item) {
   var existing = state.cart.filter(function (c) {
     return c.name === item.name;
   })[0];
+  if (overLimit(item.name, 1)) return addMessage(limitMessage(item.name), "bot");
   if (existing) existing.quantity += 1;
   else
     state.cart.push({
@@ -91,6 +104,7 @@ export function findCartItem(name) {
 export function changeQty(name, delta) {
   var item = findCartItem(name);
   if (!item) return;
+  if (delta > 0 && overLimit(name, delta)) return addMessage(limitMessage(name), "bot");
   item.quantity += delta;
   if (item.quantity <= 0) {
     state.cart = state.cart.filter(function (c) {

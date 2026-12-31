@@ -362,7 +362,7 @@
       (bill.given ? '<div class="change">'+(bill.given>b.total ? '↩ Give back '+rs(bill.given-b.total) : '✓ No change')+'</div>' : '');
     }
     if(bill.mode==='card') pay = '<div style="font-size:60px">💳</div><div style="font-weight:900;font-size:22px">Swipe / tap card ▶ '+rs(b.total)+'</div>';
-    var ready = bill.mode && (bill.mode!=='cash' || bill.given) && (bill.mode!=='upi' || b.upi_configured);
+    var ready = bill.mode && (bill.mode!=='cash' || bill.given || !b.total) && (bill.mode!=='upi' || b.upi_configured);
     $('bsheet').innerHTML =
       '<div class="bs-head"><span>🧾 '+(isParcel(k)?'🥡 Parcel ':'Table ')+num(k)+'</span><button data-billclose="1" aria-label="Close">✕</button></div>'+
       '<div class="bs-body">'+
@@ -370,7 +370,7 @@
           return '<div class="bl"><span class="q">'+merged[id]+'×</span><span class="e">'+m.e+'</span><span class="nm">'+esc(m.n)+'</span><span class="p">'+rs(merged[id]*prices[id])+'</span></div>';
         }).join('')+
         '<div class="tot"><div><span>Subtotal</span><b>'+rs(b.sub)+'</b></div><div><span>CGST</span><span>'+rs(b.cgst)+'</span></div>'+
-          '<div><span>SGST</span><span>'+rs(b.sgst)+'</span></div><div class="big"><span>Total</span><span>'+rs(b.total)+'</span></div></div>'+
+          '<div><span>SGST</span><span>'+rs(b.sgst)+'</span></div>'+(b.paid ? '<div><span>Already paid</span><span>- '+rs(b.paid)+'</span></div>' : '')+'<div class="big"><span>'+(b.paid ? 'Due' : 'Total')+'</span><span>'+rs(b.total)+'</span></div></div>'+
         '<div class="modes">'+[['cash','💵','Cash'],['upi','📱','UPI'],['card','💳','Card']].map(function(m){
           return '<button class="mode'+(bill.mode===m[0]?' on':'')+'" data-mode="'+m[0]+'"><span class="ic">'+m[1]+'</span>'+m[2]+'</button>';
         }).join('')+'</div>'+
@@ -397,6 +397,8 @@
     if(btn) btn.disabled = true;
     S.markPaid(k, mode).then(function(res){
       bill = null; renderBill();
+      // The official invoice exists only once payment is recorded.
+      if(res.invoices && res.invoices.length) window.open('/waiter/receipt?order_ids='+res.order_ids.join(','),'_blank');
       carts[k] = [];
       localParcels = localParcels.filter(function(x){ return x!==k; });
       beep(1320); setTimeout(function(){beep(1568);},150);

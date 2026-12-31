@@ -17,6 +17,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.services import invoicing
+from app.services.spreadsheet import csv_safe
 from app.db import repository as repo
 from app.routes.deps import get_db, require_staff, tenant_matches
 from app.schemas import (
@@ -146,6 +148,7 @@ def _to_manager_order(r: dict) -> ManagerOrder:
         booking_id=r.get("booking_id"),
         booking_no=r.get("booking_no"),
         room_number=r.get("room_number"),
+        invoice_number=r.get("invoice_number"),
         items=r["items"],
         subtotal=float(r["subtotal"]),
         tax=float(r["tax"]),
@@ -172,7 +175,12 @@ async def manager_orders(
     rows = await repo.list_manager_orders(
         db, rest["id"], status=status, date_from=date_from, date_to=date_to
     )
-    return [_to_manager_order(r) for r in rows]
+    orders = [_to_manager_order(r) for r in rows]
+    for order in orders:
+        if order.invoice_number and order.payment_status != "verified":
+            due = await invoicing.amount_due(db, rest["id"], [order.id])
+            order.invoice_due = None if due is None else float(due)
+    return orders
 
 
 @router.post("/session/settle")
@@ -192,7 +200,13 @@ async def settle_manager_session(
     if session_row is None or session_row["restaurant_id"] != rest["id"]:
         raise HTTPException(status_code=404, detail="Session not found.")
 
-    changed = await repo.mark_session_paid(db, body.session_id)
+    due = [
+        o["id"] for o in await repo.list_session_orders(db, body.session_id)
+        if o.get("status") != "cancelled" and o.get("payment_status") != "verified"
+    ]
+    settled = await invoicing.settle_orders(db, rest["id"], due, body.payment_method, _principal)
+    await repo.mark_session_paid(db, body.session_id)
+    changed = len(due)
     closed = await repo.session_orders_all_served_and_paid(db, body.session_id)
     if closed:
         await repo.close_session_orders(db, body.session_id)
@@ -202,6 +216,7 @@ async def settle_manager_session(
         "payment_method": body.payment_method,
         "orders_marked_paid": changed,
         "closed": closed,
+        "invoices": settled["invoices"] if settled else [],
     }
 
 
@@ -222,8 +237,12 @@ async def manager_orders_csv(
     )
 
     buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(
+    writer = csv.writer(buf)
+
+    def write(row):
+        writer.writerow([csv_safe(v) for v in row])
+
+    write(
         [
             "Order No", "Created", "Type", "Table", "Zone", "Customer",
             "Status", "Payment", "Item", "Qty", "Unit Price", "Line Total",
@@ -243,7 +262,7 @@ async def manager_orders_csv(
             for f in ("subtotal", "tax")
         ]
         if not items:
-            w.writerow(
+            write(
                 [
                     r["order_no"], created, r.get("order_type", ""),
                     r["table_number"], r.get("zone") or "", r.get("customer_name") or "",
@@ -254,7 +273,7 @@ async def manager_orders_csv(
             )
             continue
         for it in items:
-            w.writerow(
+            write(
                 [
                     r["order_no"], created, r.get("order_type", ""),
                     r["table_number"], r.get("zone") or "", r.get("customer_name") or "",

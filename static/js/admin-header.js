@@ -8,7 +8,7 @@
   var path = location.pathname;
   var module = document.body.getAttribute('data-module') || (
     /^\/kitchen(?:\.html)?$/.test(path) ? 'kitchen' :
-    (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|subscription|settings|staff|rooms|modules)(?:-success|-failed)?(?:\.html)?$/.test(path) ? 'manager' : '')
+    (/^\/(?:manager|availability|dishes|categories|tables|qr|reports|ca-reports|subscription|settings|staff|rooms|modules)(?:-success|-failed)?(?:\.html)?$/.test(path) ? 'manager' : '')
   );
   // True when the tenant has no active plan (never bought, expired or suspended).
   // Every nav option except Subscription is then shown disabled.
@@ -17,6 +17,14 @@
   header.className = 'dineos-global-header';
   header.innerHTML = '<div class="brand"><img src="/Images/dineos-logo.png" alt="DineOS" /></div><div class="outlet" id="globalOutlet">Restaurant</div><nav id="globalNav"></nav><button class="logout" id="globalLogout" type="button">Log out</button>';
   document.body.insertBefore(header, document.body.firstChild);
+  function fitHeader() {
+    var body = getComputedStyle(document.body);
+    header.style.marginTop = '-' + body.paddingTop;
+    header.style.marginLeft = '-' + body.paddingLeft;
+    header.style.marginRight = '-' + body.paddingRight;
+  }
+  fitHeader();
+  window.addEventListener('resize', fitHeader);
 
   // Subscription badge (admins): plan, days left, and a warning colour when
   // the plan is ending soon or in its grace period.
@@ -57,6 +65,7 @@
         ['Menu items',        '/dishes.html?r='       + encodeURIComponent(slug)],
         ['QR Codes',          '/qr.html?r='           + encodeURIComponent(slug)],
         ['Reports',           '/reports.html?r='      + encodeURIComponent(slug)],
+        ['CA Reports',        '/ca-reports.html?r='  + encodeURIComponent(slug)],
         ['Rooms',             '/rooms.html?r='        + encodeURIComponent(slug)],
         ['Modules',           '/modules.html?r='      + encodeURIComponent(slug)],
         ['Staff',             '/settings.html']
@@ -72,7 +81,7 @@
       if (role === 'admin' || role === 'manager' || role === 'kitchen') links.push(['Kitchen', '/kitchen.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['QR Codes', '/qr.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['Reports', '/reports.html?r=' + encodeURIComponent(slug)]);
-      if (role === 'admin' || role === 'manager') links.push(['Rooms', '/rooms.html?r=' + encodeURIComponent(slug)]);
+      if (role === 'admin' || role === 'manager') links.push(['CA Reports', '/ca-reports.html?r=' + encodeURIComponent(slug)], ['Rooms', '/rooms.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['Modules', '/modules.html?r=' + encodeURIComponent(slug)]);
       if (role === 'admin' || role === 'manager') links.push(['Staff', '/settings.html']);
       if (role === 'admin') links.push(['Subscription', '/subscription.html?r=' + encodeURIComponent(slug)]);

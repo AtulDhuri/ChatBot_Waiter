@@ -31,6 +31,8 @@ import {
   menuRows,
   moveItem,
   serveLabel,
+  overLimit,
+  limitMessage,
 } from "./cart.js";
 import { startStatusPolling, showOrders, pollStatusOnce } from "./status.js";
 import {
@@ -975,6 +977,9 @@ export function handleSend() {
     var po = state.pendingOrder;
     if (/^(y|yes|yeah|yep|sure|ok|okay|confirm|please do|go ahead)\b/.test(lower)) {
       state.pendingOrder = null;
+      // The cart may have changed since the question was asked.
+      if (overLimit(po.item.name, po.quantity))
+        return addMessage(limitMessage(po.item.name), "bot");
       for (var i = 0; i < po.quantity; i++) addToCart(po.item);
       state.lastDish = po.item;
       return addMessage(
@@ -1022,8 +1027,12 @@ export function handleSend() {
       return parseOrderServer(text)
         .then(function (res) {
           if (res && res.understood && res.items && res.items.length) {
-            addParsedItems(res.items);
-            var names = res.items
+            var added = addParsedItems(res.items);
+            if (!added.length) {
+              thinking.querySelector(".wa-bubble").textContent = "Nothing was added.";
+              return;
+            }
+            var names = added
               .map(function (x) {
                 return x.quantity + " × " + x.name;
               })
@@ -1032,7 +1041,7 @@ export function handleSend() {
               "Added " +
               names +
               ' to your order. Say "cart" to review or "pay" to checkout.';
-            state.lastDish = res.items[res.items.length - 1];
+            state.lastDish = added[added.length - 1];
             ui.body.scrollTop = ui.body.scrollHeight;
             return;
           }

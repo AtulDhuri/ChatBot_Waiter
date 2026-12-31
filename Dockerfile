@@ -33,6 +33,7 @@ COPY package.json package-lock.json* ./
 COPY src ./src
 COPY static ./static
 COPY scripts ./scripts
+COPY migrations ./migrations
 # The application package is required by the uvicorn entrypoint.
 COPY app ./app
 

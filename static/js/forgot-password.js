@@ -13,7 +13,7 @@
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (res) {
         if (!res.ok) { msg.textContent = res.d.detail || 'Unable to start reset'; msg.className = 'msg error'; return; }
-        msg.textContent = res.d.reset_url ? 'Reset link (dev): ' + res.d.reset_url : res.d.message;
+        msg.textContent = res.d.reset_url ? 'Reset link (testing): ' + res.d.reset_url : res.d.message;
         msg.className   = 'msg ok';
       });
   };

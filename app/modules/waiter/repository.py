@@ -142,6 +142,7 @@ async def active_orders_for_table(
             FROM orders
             WHERE restaurant_id = :rid
               AND table_number = :table
+              AND order_type <> 'room_service'
               AND closed_at IS NULL
               AND status <> 'cancelled'
             ORDER BY created_at ASC

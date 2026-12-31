@@ -15,6 +15,7 @@ from app.db import repository as repo
 from app.modules.order_common import fetch_order, require_tenant, to_order_with_items
 from app.routes.deps import get_db, require_staff
 from app.schemas import OrderStatusUpdate, OrderWithItems
+from app.services import invoicing
 
 router = APIRouter(tags=["manager-orders"])
 
@@ -33,6 +34,13 @@ async def _update_payment(
     _require_manager(principal)
     existing = await fetch_order(db, order_id)
     require_tenant(principal, existing["restaurant_id"])
+
+    if body.payment_status == "verified" and existing["payment_status"] != "verified":
+        await invoicing.settle_orders(
+            db, existing["restaurant_id"], [order_id], body.payment_method or "", principal)
+    elif body.payment_status and body.payment_status != "verified":
+        # An invoiced order's money is changed by a reversal or refund entry.
+        await invoicing.ensure_not_invoiced(db, order_id)
 
     if body.payment_status:
         await repo.update_order_payment(db, order_id, body.payment_status)
@@ -61,12 +69,12 @@ async def _cancel_order(
         cancelled_by=principal.get("userId"),
         cancelled_by_role=principal.get("role"),
         reason="order cancelled",
+        # A cancelled order is not billed at all, whatever the kitchen has done.
+        allowed=(repo.ITEM_PENDING, repo.ITEM_ACCEPTED, repo.ITEM_PREPARING,
+                 repo.ITEM_READY, repo.ITEM_SERVED),
     )
-    if count == 0 and all(
-        it["status"] in repo.TERMINAL_ITEM_STATUSES
-        for it in (order.get("order_items") or [])
-    ):
-        raise HTTPException(status_code=409, detail="All items already terminal.")
+    if count == 0:
+        raise HTTPException(status_code=409, detail="The order is already cancelled.")
     updated = await repo.get_order(db, order_id)
     return to_order_with_items(updated)
 

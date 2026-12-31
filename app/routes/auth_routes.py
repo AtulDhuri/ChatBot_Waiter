@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import repository as repo
 from app.config import settings
+from app.services import login_throttle
 from app.routes.deps import get_db, invalidate_auth_cache, require_staff
 from app.services import subscription as subscription_service
 from app.services.auth import (
@@ -152,12 +153,14 @@ async def login_page_alias():
 
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    await login_throttle.check(db, request, body.email)
     row = (await db.execute(text("SELECT id,email,password_hash,tenant_id,outlet_id,role,active,status FROM users WHERE lower(email)=:identifier OR lower(username)=:identifier"), {"identifier": body.email.strip().lower()})).mappings().first()
     if not row or not row["active"] or row.get("status", "ACTIVE") != "ACTIVE" or not verify_password(body.password, row["password_hash"]):
-        await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower()})
+        await login_throttle.record_failure(db, request, body.email, email=body.email.lower())
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     if row["role"] not in {"admin", "kitchen"}:
         await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower(), "reason": "wrong_portal"})
+        await db.commit()
         raise HTTPException(status_code=403, detail="Use the Manager Portal or Kitchen Portal login.")
     sub = await _check_subscription_for_login(
         db,
@@ -181,21 +184,21 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
 async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSession = Depends(get_db)):
     """Start a reset without revealing whether an account exists.
 
-    Development returns the one-time token so local deployments can test the
-    flow without an email provider. Production must connect this endpoint to
-    an email delivery service before exposing reset links to users.
+    No email delivery is connected. The one-time token is returned only when
+    PASSWORD_RESET_EXPOSE_TOKEN=true (never in production), because anyone who
+    receives it can take over the account.
     """
     identifier = body.identifier.strip().lower()
     row = (await db.execute(text("""SELECT id,tenant_id FROM users
         WHERE lower(email)=:identifier OR lower(username)=:identifier"""), {"identifier": identifier})).mappings().first()
-    response = {"ok": True, "message": "If the account exists, reset instructions have been sent."}
+    response = {"ok": True, "message": "Password reset by email is not set up. Ask your administrator to reset your password."}
     if row:
         raw, token_hash = create_reset_token()
         await db.execute(text("UPDATE password_reset_tokens SET used_at=now() WHERE user_id=:uid AND used_at IS NULL"), {"uid": row["id"]})
         await db.execute(text("""INSERT INTO password_reset_tokens (user_id,token_hash,expires_at)
             VALUES (:uid,:hash,now() + interval '15 minutes')"""), {"uid": row["id"], "hash": token_hash})
         await audit(db, "PASSWORD_RESET_REQUEST", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
-        if not settings.is_production:
+        if settings.password_reset_expose_token and not settings.is_production:
             response["reset_token"] = raw
             response["reset_url"] = "/reset-password?token=" + raw
     else:
@@ -258,10 +261,11 @@ async def me(request: Request, db: AsyncSession = Depends(get_db)):
 
 @router.post("/kitchen-login")
 async def kitchen_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    await login_throttle.check(db, request, body.username)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(username)=:identifier OR lower(email)=:identifier"""), {"identifier": body.username.strip().lower()})).mappings().first()
     if not row or row["role"] != "kitchen" or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
-        await audit(db, "FAILED_LOGIN", request=request, detail={"username": body.username.strip()})
+        await login_throttle.record_failure(db, request, body.username, username=body.username.strip())
         raise HTTPException(status_code=401, detail="Invalid kitchen username or password.")
     sub = await _check_subscription_for_login(db, row["tenant_id"])
     await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})
@@ -274,10 +278,11 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
 
 @router.post("/waiter-login")
 async def waiter_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    await login_throttle.check(db, request, body.username)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(username)=:identifier OR lower(email)=:identifier"""), {"identifier": body.username.strip().lower()})).mappings().first()
     if not row or row["role"] not in {"waiter", "admin", "manager"} or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
-        await audit(db, "FAILED_LOGIN", request=request, detail={"username": body.username.strip(), "portal": "waiter"})
+        await login_throttle.record_failure(db, request, body.username, username=body.username.strip(), portal="waiter")
         raise HTTPException(status_code=401, detail="Invalid waiter username or password.")
     sub = await _check_subscription_for_login(db, row["tenant_id"])
     await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})
@@ -290,10 +295,11 @@ async def waiter_login(body: KitchenLoginIn, request: Request, response: Respons
 
 @router.post("/manager-login")
 async def manager_login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    await login_throttle.check(db, request, body.email)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(email)=:email"""), {"email": body.email.lower()})).mappings().first()
     if not row or row["role"] != "manager" or row.get("status", "ACTIVE") != "ACTIVE" or not row["active"] or not verify_password(body.password, row["password_hash"]):
-        await audit(db, "FAILED_LOGIN", request=request, detail={"email": body.email.lower(), "portal": "manager"})
+        await login_throttle.record_failure(db, request, body.email, email=body.email.lower(), portal="manager")
         raise HTTPException(status_code=401, detail="Invalid manager email or password.")
     sub = await _check_subscription_for_login(db, row["tenant_id"])
     await db.execute(text("UPDATE users SET last_login=now() WHERE id=:id"), {"id": row["id"]})

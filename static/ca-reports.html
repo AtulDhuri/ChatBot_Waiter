@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DineOS — CA Reports</title>
+  <link rel="stylesheet" href="/css/common.css" />
+  <link rel="stylesheet" href="/css/ca-reports.css" />
+</head>
+<body data-module="manager">
+  <script src="/js/admin-header.js"></script>
+  <main class="ca">
+    <h1>CA Reports</h1>
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="reports" class="active">Reports</button>
+      <button type="button" data-tab="billing">New invoice</button>
+      <button type="button" data-tab="invoices">Invoices</button>
+      <button type="button" data-tab="settings">Tax settings</button>
+    </nav>
+    <p class="msg" id="msg" role="status"></p>
+
+    <section id="tab-reports">
+      <div class="bar">
+        <label>Report
+          <select id="report">
+            <option value="sales-register">Detailed Sales Register</option>
+            <option value="gst-summary">Monthly GST Summary</option>
+            <option value="financial-year">Financial Year Sales</option>
+            <option value="payments">Payment Collection</option>
+            <option value="outstanding">Outstanding Payments</option>
+            <option value="cancelled">Cancelled Invoices</option>
+            <option value="credit-notes">Credit Notes</option>
+            <option value="gst-return-data">GST return preparation data</option>
+          </select>
+        </label>
+        <label>Period
+          <select id="period">
+            <option value="today">Today</option>
+            <option value="month" selected>This Month</option>
+            <option value="custom">Custom Date Range</option>
+            <option value="fy">Financial Year</option>
+            <option value="all">All dates</option>
+          </select>
+        </label>
+        <label id="fyField" hidden>Financial year <input id="fy" size="8" placeholder="2026-27" /></label>
+        <label class="custom" hidden>From <input id="from" type="date" /></label>
+        <label class="custom" hidden>To <input id="to" type="date" /></label>
+        <button type="button" id="show">Show</button>
+        <button type="button" id="xlsx">Excel (.xlsx)</button>
+        <button type="button" id="csv">CSV</button>
+      </div>
+      <p class="note">GST return preparation data is for your CA. It is not a GST portal upload file.</p>
+      <div id="result"></div>
+    </section>
+
+    <section id="tab-billing" hidden>
+      <p class="note">Orders without an official invoice. Select the orders that belong on one bill.</p>
+      <div class="scroll"><table id="unbilled"></table></div>
+      <form id="invoiceForm">
+        <div class="bar">
+          <label>Customer type
+            <select id="customer_type">
+              <option value="">From the order</option><option value="walk_in">Walk-in</option>
+              <option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option>
+              <option value="room_guest">Hotel Room Guest</option>
+            </select>
+          </label>
+          <label>Customer / guest name <input id="customer_name" maxlength="120" /></label>
+          <label>Customer GSTIN <input id="customer_gstin" maxlength="15" /></label>
+          <label>Customer address <input id="customer_address" maxlength="300" /></label>
+          <label>Contact number <input id="contact_number" maxlength="20" /></label>
+          <label>Room number <input id="room_number" maxlength="32" /></label>
+          <label>Booking reference <input id="booking_reference" maxlength="40" /></label>
+          <label>Notes <input id="notes" maxlength="200" /></label>
+        </div>
+        <div class="bar">
+          <label>Amount received now <input id="paidNow" type="number" min="0" step="0.01" placeholder="0 = pay later" /></label>
+          <label>Mode <select id="paidMode" class="modes"></select></label>
+          <label>Reference <input id="paidRef" maxlength="80" /></label>
+          <label class="check"><input id="release" type="checkbox" /> Release the table (food served)</label>
+          <button type="button" id="preview">Provisional bill</button>
+          <button type="submit">Issue final invoice</button>
+        </div>
+      </form>
+      <div id="draft"></div>
+    </section>
+
+    <section id="tab-invoices" hidden>
+      <div class="bar">
+        <label>Search <input id="search" placeholder="Number, customer or room" /></label>
+        <button type="button" id="find">Search</button>
+      </div>
+      <div class="scroll"><table id="invoices"></table></div>
+      <div id="detail"></div>
+    </section>
+
+    <section id="tab-settings" hidden>
+      <p class="note">Ask your CA for the registration type and rates. Invoicing starts once this is saved
+        with "Issue invoices" ticked. Only an administrator can change it.</p>
+      <form id="settingsForm">
+        <div class="bar">
+          <label class="check"><input id="enabled" type="checkbox" checked /> Issue invoices</label>
+          <label>Registration
+            <select id="registration" required>
+              <option value="">Choose…</option><option value="regular">GST registered (regular)</option>
+              <option value="composition">GST composition scheme</option>
+              <option value="unregistered">Not registered for GST</option>
+            </select>
+          </label>
+          <label>Legal name <input id="legal_name" required maxlength="160" /></label>
+          <label>Address <input id="address" required maxlength="400" /></label>
+          <label>GSTIN <input id="gstin" maxlength="15" /></label>
+          <label>Timezone <input id="timezone" value="Asia/Kolkata" required /></label>
+          <label>Invoice prefix <input id="invoice_prefix" value="RES" maxlength="8" required /></label>
+          <label>Credit note prefix <input id="credit_note_prefix" value="CN" maxlength="8" required /></label>
+          <label>Number digits <input id="number_width" type="number" min="3" max="8" value="6" required /></label>
+          <label>Payment modes <input id="payment_modes" value="cash, upi, card, other" /></label>
+          <label class="check"><input id="round_off" type="checkbox" /> Round total to the rupee</label>
+        </div>
+        <table id="classes">
+          <tr><th>Items</th><th>Treatment</th><th>Rate %</th><th>SAC / HSN</th></tr>
+        </table>
+        <button type="submit">Save tax settings</button>
+      </form>
+      <h2>Starting number</h2>
+      <p class="note">For a business moving from another billing system. Allowed only before the first
+        document of that series and year.</p>
+      <form id="sequenceForm" class="bar">
+        <label>Document <select id="seqDoc"><option value="invoice">Invoice</option><option value="credit_note">Credit note</option></select></label>
+        <label>Financial year <input id="seqFy" required placeholder="2026-27" /></label>
+        <label>Next number <input id="seqNext" type="number" min="1" required /></label>
+        <button type="submit">Set</button>
+      </form>
+      <div id="sequences"></div>
+    </section>
+  </main>
+  <script src="/js/dist/sfetch.js"></script>
+  <script src="/js/dist/ca-reports.js"></script>
+</body>
+</html>

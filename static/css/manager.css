@@ -47,7 +47,7 @@ button.ghost { background: #0f172a; }
 .wrap { padding: 4px 18px 40px; }
 .cards {
   display: grid; gap: 14px;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
 }
 .session-bill {
   grid-column: 1 / -1;
@@ -62,7 +62,7 @@ button.ghost { background: #0f172a; }
 .session-bill-actions button { flex: 0 1 220px; font-size: 13px; }
 button.print-session { background: #0e9f6e; color: #fff; border: none; }
 button.settle-session { background: #6366f1; color: #fff; border: none; }
-.session-bill-orders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.session-bill-orders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
 .session-bill-orders .bill { background: rgba(2,6,23,.34); }
 .bill {
   background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10);

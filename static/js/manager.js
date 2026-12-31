@@ -493,6 +493,8 @@
     return {
       food: kinds.food, beverage: kinds.beverage, alcohol: kinds.alcohol,
       order_no: active.map(function (o) { return o.order_no; }).join(', '),
+      order_ids: active.map(function (o) { return o.id; }),
+      invoice_number: active.map(function (o) { return o.invoice_number; }).filter(Boolean)[0] || null,
       order_type: first.order_type,
       table_number: first.table_number,
       customer_name: first.customer_name,
@@ -516,6 +518,14 @@
     var unpaid = members.some(function (o) { return o.status !== 'cancelled' && o.payment_status !== 'verified'; });
     var isBooking = members.some(function (o) { return o.booking_id; });
     var first = members[0] || {};
+    // One invoice can cover several orders: count its balance once.
+    var due = 0, seen = {}, invoiced = false;
+    members.forEach(function (o) {
+      if (o.status === 'cancelled' || o.payment_status === 'verified') return;
+      if (o.invoice_due == null) { due += Number(o.total || 0); return; }
+      invoiced = true;
+      if (!seen[o.invoice_number]) { seen[o.invoice_number] = true; due += o.invoice_due; }
+    });
     var title = isBooking
       ? '🛏 Booking ' + esc(first.booking_no || first.booking_id)
       : 'Open table bill';
@@ -534,7 +544,8 @@
       "<div class='session-bill-head'>" +
         "<div><div class='session-bill-title'>" + title + '</div>' +
         "<div class='session-bill-sub'>" + sub + '</div></div>' +
-        "<div class='session-bill-total'>" + money(bill.currency, bill.total) + '</div>' +
+        "<div class='session-bill-total'>" + money(bill.currency, bill.total) +
+          (invoiced ? '<div>Due ' + money(bill.currency, due) + '</div>' : '') + '</div>' +
       '</div>' +
       "<div class='session-bill-actions'>" + actions + '</div>' +
       "<div class='session-bill-orders'></div>";
@@ -610,6 +621,10 @@
       }
 
       var body = cardBody(o, cur);
+      if (o.invoice_due != null) {
+        body.totals += "<div class='row grand'><span>Due on " + esc(o.invoice_number) + '</span><span>' +
+          money(cur, o.invoice_due) + '</span></div>';
+      }
       var card = document.createElement('div');
       card.className = 'bill';
       card.innerHTML =
@@ -670,11 +685,13 @@
         var sessionId = btn.getAttribute('data-session-id');
         confirmSettle().then(function (confirmed) {
           if (!confirmed) return;
+          var mode = askPaymentMode();
+          if (!mode) return;
           btn.disabled = true;
           sfetch('/manager/session/settle', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ restaurant: restaurant(), session_id: sessionId, payment_method: 'cash' }),
+            body: JSON.stringify({ restaurant: restaurant(), session_id: sessionId, payment_method: mode }),
           })
             .then(function (r) {
               if (!r.ok) throw new Error('Could not settle table bill');
@@ -691,6 +708,8 @@
       btn.addEventListener('click', function () {
         btn.disabled = true;
         var isPaid   = btn.getAttribute('data-payment') === 'paid';
+        var mode     = isPaid ? askPaymentMode() : null;
+        if (isPaid && !mode) { btn.disabled = false; return; }
         var orderId  = btn.getAttribute('data-id');
         var card     = btn.closest('.bill');
         if (card) {
@@ -706,7 +725,7 @@
         sfetch('/manager/orders/' + encodeURIComponent(orderId) + '/payment', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ payment_status: isPaid ? 'verified' : 'unpaid' }),
+          body: JSON.stringify({ payment_status: isPaid ? 'verified' : 'unpaid', payment_method: mode }),
         })
           .then(function (r) {
             if (!r.ok) throw new Error('Could not change payment status');
@@ -727,7 +746,7 @@
       btn.addEventListener('click', function () {
         var orderId  = btn.getAttribute('data-id');
         var orderNo  = btn.getAttribute('data-order-no');
-        askConfirm({ title: 'Cancel order', message: 'Cancel order ' + orderNo + '? All active items will be cancelled.', okText: 'Yes, cancel', cancelText: 'Keep' }).then(function (ok) {
+        askConfirm({ title: 'Cancel order', message: 'Cancel order ' + orderNo + '? It will not be billed, including food already being prepared.', okText: 'Yes, cancel', cancelText: 'Keep' }).then(function (ok) {
         if (!ok) return;
         btn.disabled = true;
         sfetch('/manager/orders/' + encodeURIComponent(orderId) + '/cancel', {
@@ -754,8 +773,18 @@
   }
 
   // ── Thermal receipt ───────────────────────────────────────────────────────
+  function askPaymentMode() {
+    return window.prompt('Payment mode: cash, upi, card or other', 'cash');
+  }
+
   function printReceipt(o) {
     if (!o) return;
+    // Official invoices are rendered by the server from the stored record.
+    var ids = o.order_ids || [o.id];
+    if (o.invoice_number) {
+      window.open('/invoicing/receipt?order_ids=' + ids.join(','), '_blank');
+      return;
+    }
     var cfg  = RECEIPT_CFG || {};
     var name = cfg.name || (window.__restName || restaurant());
     var when = new Date(o.created_at);
@@ -792,7 +821,7 @@
                 "</td><td class='n'>" + num(r.amount) + '</td></tr>';
             }).join('');
         }).join('')
-      : (o.items || []).map(itemRow).join('');
+      : liveItems.map(itemRow).join('');
     var totalsHtml = split
       ? ''
       : "<div class='r-row'><span></span><span>Sub Total: " + num(o.subtotal) + '</span></div>' +
@@ -807,8 +836,8 @@
     var qrUri = upiUri(o.total);
     receiptEl.innerHTML =
       header +
-      "<hr class='r-sep'/><div class='r-center'>*** TAX INVOICE ***</div><hr class='r-sep'/>" +
-      "<div class='r-row r-small'><span>" + dateStr + ' ' + timeStr + "</span><span>Bill: " + esc(o.order_no) + '</span></div>' +
+      "<hr class='r-sep'/><div class='r-center'>*** PROVISIONAL BILL ***</div><hr class='r-sep'/>" +
+      "<div class='r-row r-small'><span>" + dateStr + ' ' + timeStr + "</span><span>Order: " + esc(o.order_no) + '</span></div>' +
       "<div class='r-row r-small'><span>" + who + '</span>' + (o.zone ? '<span>' + esc(o.zone) + '</span>' : '<span></span>') + '</div>' +
       "<hr class='r-sep'/>" +
       "<table><thead><tr><th>Name Of Item</th><th class='n'>Qty</th><th class='n'>Rate</th><th class='n'>Amount</th></tr></thead>" +

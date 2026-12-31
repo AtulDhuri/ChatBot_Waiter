@@ -335,6 +335,7 @@ class OrderStatusUpdate(BaseModel):
     payment_status: Optional[str] = Field(
         default=None, pattern="^(paid_unverified|verified|unpaid|refunded)$"
     )
+    payment_method: Optional[str] = Field(default=None, max_length=20)
 
 
 # ---- Order item lifecycle --------------------------------------------------
@@ -457,6 +458,8 @@ SessionInfo.model_rebuild()
 
 class ManagerOrder(BaseModel):
     id: int
+    invoice_number: Optional[str] = None
+    invoice_due: Optional[float] = None
     order_no: str
     session_id: Optional[str] = None
     order_type: str = "dine_in"

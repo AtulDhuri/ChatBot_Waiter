@@ -13,6 +13,7 @@ from app.config import settings
 from app.db import repository as repo
 from app.routes.deps import get_db, require_staff, tenant_matches
 from app.schemas import ReportResponse
+from app.services.spreadsheet import csv_safe
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -57,7 +58,7 @@ async def report_csv(
 
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Report", restaurant])
+    w.writerow(["Report", csv_safe(restaurant)])
     w.writerow(["From", date_from or "", "To", date_to or ""])
     w.writerow([])
     w.writerow(["Orders", data["order_count"]])
@@ -72,7 +73,7 @@ async def report_csv(
     w.writerow([])
     w.writerow(["Top items", "Qty", "Revenue"])
     for it in data["top_items"]:
-        w.writerow([it["name"], it["quantity"], f"{it['revenue']:.2f}"])
+        w.writerow([csv_safe(it["name"]), it["quantity"], f"{it['revenue']:.2f}"])
 
     buf.seek(0)
     fname = f"sales-{restaurant}.csv"

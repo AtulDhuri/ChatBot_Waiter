@@ -1,0 +1,15 @@
+.ca { max-width: 1200px; margin: 0 auto; padding: 0 8px 40px; }
+.ca .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.ca .tabs button.active { font-weight: 800; border-bottom: 3px solid currentColor; }
+.ca .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0; }
+.ca label { display: flex; flex-direction: column; font-size: 12px; font-weight: 700; gap: 3px; }
+.ca label.check { flex-direction: row; align-items: center; }
+.ca [hidden] { display: none !important; }
+.ca .scroll { overflow: auto; max-height: 60vh; }
+.ca table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.ca th, .ca td { border: 1px solid #d1d5db; padding: 5px 8px; text-align: left; white-space: nowrap; }
+.ca td.num { text-align: right; }
+.ca tr.total td { font-weight: 800; }
+.ca .note { font-size: 12px; opacity: .75; }
+.ca .msg { min-height: 1.2em; font-weight: 700; }
+.ca .msg.error { color: #b91c1c; }

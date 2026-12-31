@@ -18,7 +18,7 @@ from app.schemas import (
     UpiInfo,
     UpiUpdate,
 )
-from app.services import billing, payments
+from app.services import billing, payments, tax_profile
 
 router = APIRouter(prefix="/pay", tags=["pay"])
 customer_router = APIRouter(prefix="/pay", tags=["customer-pay"])
@@ -29,8 +29,8 @@ staff_router = APIRouter(prefix="/pay", tags=["staff-pay"])
 async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db), response: Response = None):
     """Return the UPI payee configured for a restaurant (admin convenience)."""
     rest = await repo.get_restaurant_by_slug(db, restaurant)
-    vpa = (rest.get("upi_vpa") if rest else None) or settings.upi_vpa or None
-    name = (rest.get("upi_name") if rest else None) or settings.upi_payee_name or None
+    vpa, name = await payments.outlet_upi(db, rest)
+    vpa, name = vpa or None, name or None
     if response:
         response.headers["Cache-Control"] = "private, max-age=30"
     return UpiInfo(
@@ -102,19 +102,14 @@ async def pay(
     if not cart:
         raise HTTPException(status_code=400, detail="Cart is empty.")
 
-    bill = billing.calculate_bill(cart)
-    amount = bill["total"]
+    rules = await tax_profile.rules_for(db, row["restaurant_id"])
+    bill = billing.calculate_bill(cart, rules)
+    amount = tax_profile.payable(bill["total"], rules)
 
     restaurant = await repo.get_restaurant_by_id(db, row["restaurant_id"])
 
-    # Per-tenant VPA wins; fall back to the global env default.
-    vpa = (restaurant.get("upi_vpa") if restaurant else None) or settings.upi_vpa
-    payee_name = (
-        (restaurant.get("upi_name") if restaurant else None)
-        or settings.upi_payee_name
-        or (restaurant["name"] if restaurant else settings.restaurant_name)
-    )
-
+    vpa, payee_name = await payments.outlet_upi(db, restaurant)
+    payee_name = payee_name or (restaurant or {}).get("name") or settings.restaurant_name
     configured = payments.is_valid_vpa(vpa)
     # Build a human note that fits the order type.
     if (row.get("order_type") or "dine_in") == "takeaway":

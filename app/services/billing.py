@@ -5,9 +5,11 @@ import logging
 import re
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
+from html import escape
 from typing import Any, Dict, List, Optional
 
 from app.config import settings
+from app.services.tax_profile import TaxProfile, tax_on
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +64,21 @@ def tax_rates() -> Dict[str, float]:
     return {k: settings.tax_rate(k) for k in KINDS}
 
 
-def summarize(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+def summarize(
+    lines: List[Dict[str, Any]], profile: Optional[TaxProfile] = None
+) -> Dict[str, Any]:
     """Split lines by kind and tax each part at its own rate.
 
     Each line needs ``line_total`` and optionally ``item_type``. Lines with
     ``status == "cancelled"`` are ignored. Returns the combined subtotal, tax
     and total plus a per-kind ``food`` / ``beverage`` / ``alcohol`` breakdown.
+
+    With a ``profile`` (the outlet's configured tax rules) those rates and
+    treatments apply instead of the environment defaults.
     """
     rates = tax_rates()
+    if profile is not None:
+        rates = {k: float(profile.treatment_for(k)[1]) / 100 for k in KINDS}
     subtotals = {k: 0.0 for k in KINDS}
     for ln in lines:
         if ln.get("status") == "cancelled":
@@ -80,13 +89,24 @@ def summarize(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
     for kind in KINDS:
         sub = round(subtotals[kind], 2)
         tax = round(sub * rates[kind], 2)
+        split = None
+        if profile is not None:
+            treatment, rate, _ = profile.treatment_for(kind)
+            split = tax_on(_money(sub), treatment, rate)
+            tax = float(sum(split.values()))
         sections[kind] = {
             "subtotal": sub,
             "tax_rate": rates[kind],
             "tax": tax,
             "total": round(sub + tax, 2),
         }
-        if kind in SPLIT_KINDS:
+        if split is not None:
+            if split["cgst"]:
+                sections[kind].update(
+                    cgst_rate=round(rates[kind] / 2, 6), cgst=float(split["cgst"]),
+                    sgst_rate=round(rates[kind] / 2, 6), sgst=float(split["sgst"]),
+                )
+        elif kind in SPLIT_KINDS:
             # Equal CGST/SGST; any odd paisa goes to SGST so they add up to tax.
             cgst = float((_money(tax) / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
             sections[kind].update(
@@ -108,7 +128,9 @@ def summarize(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def calculate_bill(cart: List[Dict[str, Any]]) -> Dict[str, Any]:
+def calculate_bill(
+    cart: List[Dict[str, Any]], profile: Optional[TaxProfile] = None
+) -> Dict[str, Any]:
     """Compute line totals, food/beverage split, tax and grand total.
 
     Each cart item is expected to have ``name``, ``price`` and ``quantity``,
@@ -134,7 +156,7 @@ def calculate_bill(cart: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     return {
         "line_items": line_items,
-        **summarize(line_items),
+        **summarize(line_items, profile),
         "currency": settings.currency,
     }
 
@@ -150,7 +172,7 @@ def _section_rows(bill: Dict[str, Any], cur: str) -> str:
         out.append(f"<tr class='sec'><td colspan='4'>{label}</td></tr>")
         for li in items:
             out.append(
-                f"<tr><td>{li['name']}</td><td class='num'>{li['quantity']}</td>"
+                f"<tr><td>{escape(str(li['name']))}</td><td class='num'>{li['quantity']}</td>"
                 f"<td class='num'>{cur}{li['price']:.2f}</td>"
                 f"<td class='num'>{cur}{li['line_total']:.2f}</td></tr>"
             )
@@ -180,7 +202,7 @@ def render_invoice_html(
     rows = _section_rows(bill, cur)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     return f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Invoice</title>
+<html><head><meta charset="utf-8"><title>Provisional Bill</title>
 <style>
   body {{ font-family: Arial, Helvetica, sans-serif; color:#222; margin:24px; }}
   h1 {{ font-size:20px; margin:0 0 4px; }}
@@ -195,8 +217,9 @@ def render_invoice_html(
   .total {{ font-size:16px; }}
 </style></head>
 <body>
-  <h1>{restaurant_name}</h1>
-  <div class="meta">Table {table_number} &middot; {now}</div>
+  <h1>{escape(str(restaurant_name))}</h1>
+  <h2>Provisional Bill</h2>
+  <div class="meta">Not a tax invoice &middot; Table {escape(str(table_number))} &middot; {now}</div>
   <table>
     <thead><tr><th>Item</th><th class="num">Qty</th>
       <th class="num">Price</th><th class="num">Total</th></tr></thead>

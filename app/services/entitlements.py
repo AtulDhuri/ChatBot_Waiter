@@ -127,6 +127,7 @@ STAFF_MODULE_PREFIXES = (
     ("/manager", "manager"),
     ("/staff", "manager"),
     ("/reports", "manager"),
+    ("/invoicing", "manager"),
     ("/crawl", "manager"),
 )
 
@@ -155,7 +156,7 @@ def module_for_page(page_key: str) -> Optional[str]:
         return "kitchen"
     if page_key in {
         "manager.html", "manager-login.html", "availability.html", "dishes.html",
-        "categories.html", "tables.html", "qr.html", "reports.html", "settings.html",
+        "categories.html", "tables.html", "qr.html", "reports.html", "ca-reports.html", "settings.html",
         "staff.html", "admin.html",
     }:
         return "manager"

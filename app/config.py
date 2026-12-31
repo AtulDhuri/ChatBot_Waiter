@@ -119,6 +119,8 @@ class Settings(BaseSettings):
     session_secret: str = Field(
         default="change-me-in-production", validation_alias="SESSION_SECRET"
     )
+    # Local testing only: return the password-reset token in the API response.
+    password_reset_expose_token: bool = Field(default=False, validation_alias="PASSWORD_RESET_EXPOSE_TOKEN")
     # Legacy shared token retained only for backward compatibility. New admin
     # access uses per-user JWTs and never accepts this value in a URL.
     staff_token: str = Field(default="", validation_alias="STAFF_TOKEN")
@@ -173,10 +175,10 @@ class Settings(BaseSettings):
     )
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
     log_json: bool = Field(default=False, validation_alias="LOG_JSON")
-    # Optional timezone for room-bill day boundaries. Blank uses the server's
-    # system local date/time.
+    # Timezone for room-bill day boundaries. Offline deployments should keep
+    # this explicit rather than relying on the server's system timezone.
     room_bill_timezone: str = Field(
-        default="", validation_alias="ROOM_BILL_TIMEZONE"
+        default="Asia/Kolkata", validation_alias="ROOM_BILL_TIMEZONE"
     )
 
     # Retrieval / chunking

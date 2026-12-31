@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import repository as repo
 from app.routes.deps import get_db, resolve_cart, resolve_session
 from app.schemas import BillRequest, BillResponse
-from app.services import billing
+from app.services import billing, tax_profile
 
 router = APIRouter(prefix="/bill", tags=["bill"])
 
@@ -27,7 +27,8 @@ async def bill(
     if not cart:
         raise HTTPException(status_code=400, detail="Cart is empty.")
 
-    computed = billing.calculate_bill(cart)
+    computed = billing.calculate_bill(
+        cart, await tax_profile.rules_for(db, row["restaurant_id"]))
     table_number = row["table_number"]
 
     if body.format == "json":

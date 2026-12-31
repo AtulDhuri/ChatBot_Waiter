@@ -16,7 +16,7 @@ from app.schemas import (
     PostpaidSettleRequest,
 )
 from app.config import settings
-from app.services import billing, payments
+from app.services import billing, invoicing, payments, tax_profile
 from app.services import sessions as sess
 from app.services.payment_modes import is_postpaid
 
@@ -41,19 +41,23 @@ async def get_postpaid_bill(
     if not active:
         raise HTTPException(status_code=400, detail="There are no orders to bill.")
 
-    line_items = []
-    for order in active:
-        line_items.extend(order.get("items") or [])
-
     # Food/beverage split from the live item rows so cancelled items are
     # excluded. The totals equal the sum of the stored order totals.
     item_rows = await repo.get_order_items_for_orders(db, [o["id"] for o in active])
+    # Live rows, not the order-time snapshot: cancelled items are never listed.
+    line_items = [
+        {"name": it["name"], "price": float(it["price"]), "quantity": it["quantity"],
+         "line_total": float(it["line_total"]), "item_type": it.get("item_type") or "food",
+         "instructions": it.get("instructions") or ""}
+        for rows in item_rows.values() for it in rows if it["status"] != "cancelled"
+    ]
+    rules = await tax_profile.rules_for(db, row["restaurant_id"])
     summary = billing.summarize(
-        [it for rows in item_rows.values() for it in rows]
+        [it for rows in item_rows.values() for it in rows], rules
     )
     subtotal = summary["subtotal"]
     tax = summary["tax"]
-    total = summary["total"]
+    total = tax_profile.payable(summary["total"], rules)
 
     payment_status = "paid" if all(
         o.get("payment_status") == "verified" for o in active
@@ -91,15 +95,15 @@ async def pay_postpaid_bill(
         raise HTTPException(status_code=400, detail="There are no orders to pay.")
 
     item_rows = await repo.get_order_items_for_orders(db, [o["id"] for o in active])
-    amount = billing.summarize(
-        [it for rows in item_rows.values() for it in rows]
-    )["total"]
-    vpa = (rest.get("upi_vpa") if rest else None) or settings.upi_vpa
-    payee_name = (
-        (rest.get("upi_name") if rest else None)
-        or settings.upi_payee_name
-        or (rest.get("name") if rest else settings.restaurant_name)
-    )
+    rules = await tax_profile.rules_for(db, row["restaurant_id"])
+    amount = tax_profile.payable(billing.summarize(
+        [it for rows in item_rows.values() for it in rows], rules
+    )["total"], rules)
+    due = await invoicing.amount_due(db, row["restaurant_id"], [o["id"] for o in active])
+    if due is not None:
+        amount = float(due)
+    vpa, payee_name = await payments.outlet_upi(db, rest)
+    payee_name = payee_name or (rest or {}).get("name") or settings.restaurant_name
     configured = payments.is_valid_vpa(vpa)
     note = f"Table {row['table_number']} - {payee_name}"
     upi_uri = (
@@ -143,7 +147,13 @@ async def settle_postpaid(
     if not is_postpaid(rest.get("payment_mode")):
         raise HTTPException(status_code=409, detail="This restaurant uses prepaid checkout.")
 
-    changed = await repo.mark_session_paid(db, session_id)
+    due = [
+        o["id"] for o in await repo.list_session_orders(db, session_id)
+        if o.get("status") != "cancelled" and o.get("payment_status") != "verified"
+    ]
+    settled = await invoicing.settle_orders(db, rest["id"], due, body.payment_method, _principal)
+    await repo.mark_session_paid(db, session_id)
+    changed = len(due)
     closed = await repo.session_orders_all_served_and_paid(db, session_id)
     if closed:
         await repo.close_session_orders(db, session_id)
@@ -153,6 +163,7 @@ async def settle_postpaid(
         "payment_method": body.payment_method,
         "orders_marked_paid": changed,
         "closed": closed,
+        "invoices": settled["invoices"] if settled else [],
     }
 
 

@@ -1,6 +1,9 @@
 """Rooms v1 API: booking-level room-service food orders and separate bills."""
 from __future__ import annotations
 
+import json
+from html import escape
+
 from typing import Any, Dict, List, Optional
 from datetime import date, datetime
 
@@ -13,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db import repository as repo
 from app.modules.rooms import repository as rooms_repo
+from app.routes import invoice_routes
 from app.routes.deps import get_db, require_staff
-from app.services import billing, entitlements, payments
+from app.services import billing, entitlements, invoicing, payments, tax_profile
 from app.services.auth import audit
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -253,7 +257,7 @@ async def create_room_order(
             "instructions": " ".join(line.instructions.split())[:200],
             "item_type": billing.classify_item(row.get("category"), row["name"]),
         })
-    bill = billing.calculate_bill(cart)
+    bill = billing.calculate_bill(cart, await tax_profile.rules_for(db, rid))
     for line, source in zip(bill["line_items"], cart):
         line["menu_item_id"] = source["menu_item_id"]
         line["item_type"] = source["item_type"]
@@ -312,12 +316,14 @@ async def mark_booking_paid(
     _require_rooms(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
-    order_ids = await rooms_repo.mark_paid(
+    order_ids = await rooms_repo.unpaid_order_ids(
         db,
         int(booking["id"]),
         day=body.date,
         timezone=settings.room_bill_timezone,
     )
+    settled = await invoicing.settle_orders(db, rid, order_ids, body.payment_method, principal)
+    await rooms_repo.mark_paid(db, order_ids)
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
     await audit(db, "ROOM_FOOD_PAID", user_id=principal["userId"],
                 tenant_id=principal["tenantId"],
@@ -327,6 +333,7 @@ async def mark_booking_paid(
     return {
         "ok": True,
         "orders": order_ids,
+        "invoices": settled["invoices"] if settled else [],
         "totals": totals,
         "daily": await rooms_repo.booking_daily_bills(
             db, int(booking["id"]), settings.room_bill_timezone
@@ -374,6 +381,10 @@ async def room_receipt(
     )
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
     rest = await repo.get_restaurant_by_id(db, rid)
+    live_ids = [o["id"] for day in daily for o in day["orders"] if o["status"] != "cancelled"]
+    # Once billed, the guest gets the official invoice, not this statement.
+    if await invoicing.live_invoices_for_orders(db, live_ids):
+        return HTMLResponse(await invoice_routes.render_order_receipts(db, rid, live_ids))
     payee = (rest or {}).get("upi_name") or (rest or {}).get("name") or ""
     vpa = (rest or {}).get("upi_vpa") or ""
     upi = (
@@ -389,8 +400,11 @@ async def room_receipt(
         )
         rows += f"<tr class='day'><td colspan='5'><b>{label}</b></td></tr>"
         for order in day["orders"]:
+            if order["status"] == "cancelled":
+                continue
             rows += (
-                f"<tr><td>{order['order_no']}</td><td>{order.get('room_number') or ''}</td>"
+                f"<tr><td>{escape(order['order_no'])}</td>"
+                f"<td>{escape(order.get('room_number') or '')}</td>"
                 f"<td>{order['status']}</td><td>{order['payment_status']}</td>"
                 f"<td style='text-align:right'>{float(order['total']):.2f}</td></tr>"
             )
@@ -402,20 +416,22 @@ async def room_receipt(
     qr = (
         f"<div id='qr'></div><script src='/qrcode.min.js'></script>"
         f"<script>new QRCode(document.getElementById('qr'),"
-        f"{{text:{upi!r},width:180,height:180}});</script>"
+        f"{{text:{json.dumps(upi).replace('<', '\\u003c')},width:180,height:180}});</script>"
         if upi else ""
     )
     return f"""<!doctype html><html><head><meta charset='utf-8'>
-    <title>Room food bill — Booking {booking['booking_no']}</title>
+    <title>Room food bill — Booking {escape(booking['booking_no'])}</title>
     <style>body{{font-family:Arial;max-width:640px;margin:24px auto;padding:0 16px}}
     table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}
     .total{{font-size:22px;font-weight:bold;margin-top:16px}}#qr{{margin-top:16px}}
     .day td{{background:#eee;font-size:15px}}.daytotal td{{font-weight:bold;border-top:2px solid #333}}</style>
     </head><body>
-    <h1>Room food bill</h1>
-    <p>Booking ID: <b>{booking['booking_no']}</b><br>
-    Guest: {booking['guest_name']}<br>
-    Rooms: {', '.join(booking['rooms'])}</p>
+    <h1>{escape((rest or {}).get('name') or '')}</h1>
+    <h2>Room food statement (Provisional Bill)</h2>
+    <p>Not a tax invoice.</p>
+    <p>Booking ID: <b>{escape(booking['booking_no'])}</b><br>
+    Guest: {escape(booking['guest_name'])}<br>
+    Room Number: {escape(', '.join(booking['rooms']))}</p>
     <table><thead><tr><th>Order</th><th>Room</th><th>Status</th><th>Payment</th><th>Total</th></tr></thead>
     <tbody>{rows}</tbody></table>
     <div class='total'>Food total: {totals['food_total']:.2f}<br>

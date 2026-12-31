@@ -4,7 +4,7 @@
 import { money } from "./config.js";
 import { state } from "./state.js";
 import { addMessage } from "./dom.js";
-import { addToCart } from "./cart.js";
+import { addToCart, overLimit, limitMessage } from "./cart.js";
 
 var NUM_WORDS = {
   a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
@@ -12,7 +12,7 @@ var NUM_WORDS = {
 };
 
 export function parseQuantity(text) {
-  var d = text.match(/\b(\d{1,2})\b/);
+  var d = text.match(/\b(\d+)\b/);
   if (d) return Math.max(1, parseInt(d[1], 10));
   var words = text.toLowerCase().split(/\s+/);
   for (var i = 0; i < words.length; i++) {
@@ -98,14 +98,19 @@ export function looksOrderish(text) {
   );
 }
 
-// Add resolved [{name, price, quantity}] lines to the cart. Returns units added.
+// Add resolved [{name, price, quantity}] lines to the cart. Returns the lines
+// added; a line over the per-dish limit is refused with a message.
 export function addParsedItems(items) {
-  var added = 0;
+  var added = [];
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
     var qty = Math.max(1, it.quantity || 1);
+    if (overLimit(it.name, qty)) {
+      addMessage(limitMessage(it.name), "bot");
+      continue;
+    }
     for (var q = 0; q < qty; q++) addToCart(it);
-    added += qty;
+    added.push(it);
   }
   return added;
 }
@@ -116,7 +121,7 @@ export function tryOrderIntent(text, menu) {
   var orderish = looksOrderish(text);
 
   var hasExplicitQty =
-    /\b\d{1,2}\b/.test(lower) ||
+    /\b\d+\b/.test(lower) ||
     /\b(one|two|three|four|five|six|seven|eight|nine|ten|a couple)\b/.test(
       lower
     );
@@ -128,6 +133,10 @@ export function tryOrderIntent(text, menu) {
   if (!dish) return false;
 
   var qty = parseQuantity(text);
+  if (overLimit(dish.name, qty)) {
+    addMessage(limitMessage(dish.name), "bot");
+    return true;
+  }
 
   if (orderish || refersBack || hasExplicitQty) {
     addQtyToCart(dish, qty);

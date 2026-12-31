@@ -256,6 +256,12 @@ async def resolve_cart(
             c.model_dump() if hasattr(c, "model_dump") else dict(c)
             for c in client_cart
         ]
+        for c in cart:
+            if int(c.get("quantity") or 0) > pricing.MAX_QTY_PER_ITEM:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"You can order up to {pricing.MAX_QTY_PER_ITEM} of one dish.",
+                )
     else:
         cart = row["cart"] or []
     lookup = await repo.get_price_lookup(db, row["restaurant_id"])

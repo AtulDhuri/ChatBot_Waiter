@@ -33,7 +33,7 @@ from app.schemas import (
     OrderParseResponse,
     OrderPlaced,
 )
-from app.services import billing, llm
+from app.services import billing, llm, tax_profile
 from app.services import sessions as sess
 from app.services.payment_modes import is_postpaid
 
@@ -87,10 +87,14 @@ async def place_order(
     if not cart:
         raise HTTPException(status_code=400, detail="Cart is empty.")
 
-    bill = billing.calculate_bill(cart)
+    bill = billing.calculate_bill(
+        cart, await tax_profile.rules_for(db, row["restaurant_id"]))
     restaurant = await repo.get_restaurant_by_id(db, row["restaurant_id"])
     postpaid = is_postpaid((restaurant or {}).get("payment_mode"))
     payment_status = "unpaid" if postpaid else body.payment_status
+    # Only staff can confirm that money arrived.
+    if payment_status == "verified":
+        payment_status = "paid_unverified"
     order_type = row.get("order_type") or body.order_type
     customer_name = row.get("customer_name")
     table_label = row["table_number"] if order_type == "dine_in" else "-"
