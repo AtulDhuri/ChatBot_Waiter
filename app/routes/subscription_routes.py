@@ -72,6 +72,7 @@ async def subscription_modules(
     tenant_id = int(principal["tenantId"])
     return {
         "enabled": await entitlements.enabled_modules(db, tenant_id),
+        "locked": await entitlements.locked_modules(db, tenant_id),
         "modules": await entitlements.module_catalog(db),
         "dependencies": {
             child: sorted(parents)
@@ -93,6 +94,12 @@ async def update_subscription_modules(
     if principal.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only the restaurant admin can change modules.")
     tenant_id = int(principal["tenantId"])
+    locked = await entitlements.locked_modules(db, tenant_id)
+    current = await entitlements.get_modules(db, tenant_id, use_cache=False)
+    changed = [c for c in locked if (c in body.enabled) != current[c]]
+    if changed:
+        names = ", ".join(entitlements.MODULE_NAMES[c] for c in changed)
+        raise HTTPException(status_code=403, detail=f"{names}: managed by your provider.")
     try:
         values = await entitlements.set_modules(db, tenant_id, body.enabled)
     except ValueError as exc:
@@ -102,6 +109,7 @@ async def update_subscription_modules(
                         "by": principal.get("userId")})
     return {
         "enabled": [code for code in entitlements.MODULE_CODES if values.get(code)],
+        "locked": locked,
         "modules": await entitlements.module_catalog(db),
         "dependencies": {
             child: sorted(parents)

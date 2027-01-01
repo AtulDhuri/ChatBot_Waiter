@@ -17,6 +17,19 @@
   header.className = 'dineos-global-header';
   header.innerHTML = '<div class="brand"><img src="/Images/dineos-logo.png" alt="DineOS" /></div><div class="outlet" id="globalOutlet">Restaurant</div><nav id="globalNav"></nav><button class="logout" id="globalLogout" type="button">Log out</button>';
   document.body.insertBefore(header, document.body.firstChild);
+  // Anything marked data-module-ui="rooms" stays hidden unless Rooms is on.
+  var roomStyle = document.createElement('style');
+  roomStyle.textContent = 'html:not(.has-rooms) [data-module-ui="rooms"]{display:none!important}';
+  document.head.appendChild(roomStyle);
+  fetch('/subscription/modules', { credentials: 'include' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (m) {
+      if (!m || m.enabled.indexOf('rooms') < 0) return;
+      document.documentElement.classList.add('has-rooms');
+      Array.prototype.forEach.call(document.querySelectorAll('option[data-module-ui="rooms"]'),
+        function (o) { o.hidden = false; });
+    })
+    .catch(function () {});
   function fitHeader() {
     var body = getComputedStyle(document.body);
     header.style.marginTop = '-' + body.paddingTop;
@@ -89,9 +102,10 @@
     }
     document.getElementById('globalNav').innerHTML = links.map(function (link) {
       if (subBlocked && link[0] !== 'Subscription') {
-        return '<span class="disabled" title="Choose a plan to unlock" aria-disabled="true">' + link[0] + '</span>';
+        return '<span class="disabled" title="Choose a plan to unlock" aria-disabled="true"' +
+          (link[0] === 'Rooms' ? ' data-module-ui="rooms"' : '') + '>' + link[0] + '</span>';
       }
-      return '<a href="' + link[1] + '">' + link[0] + '</a>';
+      return '<a href="' + link[1] + '"' + (link[0] === 'Rooms' ? ' data-module-ui="rooms"' : '') + '>' + link[0] + '</a>';
     }).join('');
   }
 

@@ -48,6 +48,40 @@
       '</div>';
   }
 
+  // datetime-local wants local time as YYYY-MM-DDTHH:mm.
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+
+  function stayFormHtml(b) {
+    if (!canManage || b.status !== 'OPEN') return '';
+    return '<h3>Change stay dates</h3>' +
+      '<div class="row">' +
+      '<label>Check-in <input id="editCheckIn" type="datetime-local" value="' + toLocalInput(b.check_in_at) + '" /></label>' +
+      '<label>Checkout <input id="editCheckOut" type="datetime-local" value="' + toLocalInput(b.check_out_at) + '" /></label>' +
+      '<button class="secondary" id="saveDates">Update dates</button>' +
+      '</div>';
+  }
+
+  function saveDates() {
+    var b = state.detail.booking;
+    var body = {};
+    // Send only what changed; an emptied field keeps the saved value.
+    [['editCheckIn', 'check_in_at'], ['editCheckOut', 'check_out_at']].forEach(function (f) {
+      var value = $(f[0]).value;
+      if (value && value !== toLocalInput(b[f[1]])) body[f[1]] = new Date(value).toISOString();
+    });
+    if (!Object.keys(body).length) { showErr(new Error('Change a date first.')); return; }
+    showErr('');
+    api('/rooms/bookings/' + encodeURIComponent(state.selected), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(function () { return load(); }).catch(showErr);
+  }
+
   function renderDetail() {
     var d = state.detail;
     if (!d) { $('detail').innerHTML = '<h2>Select a booking</h2>'; return; }
@@ -60,23 +94,22 @@
     var dailyRows = (d.daily || []).map(function (day) {
       return '<tr><td>' + esc(day.date) + '</td><td>' + day.order_count + '</td>' +
         '<td>' + money(day.food_total) + '</td><td>' + money(day.paid_total) + '</td>' +
-        '<td>' + money(day.amount_due) + '</td>' +
-        '<td>' + (canManage && day.amount_due > 0
-          ? '<button data-day-paid="' + esc(day.date) + '">Mark day paid</button>'
-          : '') + '</td></tr>';
-    }).join('') || '<tr><td colspan="6" class="muted">No food orders.</td></tr>';
+        '<td>' + money(day.amount_due) + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted">No food orders.</td></tr>';
     $('detail').innerHTML =
       '<h2>' + esc(b.booking_no) + ' · ' + esc(b.guest_name) + '</h2>' +
       '<p class="muted">Rooms: ' + esc((b.rooms || []).join(', ') || 'none') + ' · ' + esc(b.status) +
         (b.check_out_at ? ' · Checkout ' + esc(new Date(b.check_out_at).toLocaleString()) : '') + '</p>' +
-      (b.checkout_overdue ? '<p style="color:#f87171;font-weight:800">Checkout time has passed. Settle the food bill before adding new items.</p>' : '') +
+      (b.checkout_overdue ? '<p style="color:#f87171;font-weight:800">Checkout time has passed. ' +
+        (canManage ? 'Change the checkout date to add new items.' : 'Ask a manager to extend the stay to add new items.') + '</p>' : '') +
+      stayFormHtml(b) +
       '<h3>New food order</h3>' +
       '<div class="row"><input id="orderRoom" aria-label="Room" placeholder="Room" value="' + esc((b.rooms || [])[0] || '') + '" /></div>' +
       '<div id="orderRows">' + orderRows.map(orderRowHtml).join('') + '</div>' +
       '<div class="row"><button class="secondary" id="addRow">Add dish</button>' +
       '<button id="sendOrder">Send to kitchen</button></div>' +
-      '<h3>Daily food bills</h3>' +
-      '<table class="orders"><thead><tr><th>Date</th><th>Orders</th><th>Food</th><th>Paid</th><th>Due</th><th></th></tr></thead>' +
+      '<h3>Food by date</h3>' +
+      '<table class="orders"><thead><tr><th>Date</th><th>Orders</th><th>Food</th><th>Paid</th><th>Due</th></tr></thead>' +
       '<tbody>' + dailyRows + '</tbody></table>' +
       '<div class="total">Stay total: ' + money(t.food_total) + ' · Paid: ' + money(t.paid_total) + ' · Due: ' + money(t.amount_due) + '</div>' +
       '<h3>Food orders</h3>' +
@@ -84,8 +117,8 @@
       '<tbody>' + orders + '</tbody></table>' +
       '<div class="row">' +
       '<button class="secondary" id="printBill">Print food bill</button>' +
-      '<button id="markPaid">Mark all paid</button>' +
-      '<button class="danger" id="closeBooking">Close booking</button>' +
+      '<button id="markPaid">Mark booking paid</button>' +
+      (canManage ? '<button class="danger" id="closeBooking">Close booking</button>' : '') +
       '</div>';
   }
 
@@ -190,6 +223,7 @@
       renderDetail(); return;
     }
     if (e.target.id === 'sendOrder') { sendOrder(); return; }
+    if (e.target.id === 'saveDates') { saveDates(); return; }
     if (e.target.id === 'markPaid') { markPaid(); return; }
     if (e.target.id === 'closeBooking') { closeBooking(); return; }
     if (e.target.getAttribute('data-day-paid')) { markDayPaid(e.target.getAttribute('data-day-paid')); return; }

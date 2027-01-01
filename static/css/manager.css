@@ -49,8 +49,9 @@ button.ghost { background: #0f172a; }
   display: grid; gap: 14px;
   grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
 }
+/* Every bill card is one column wide, grouped or not. */
 .session-bill {
-  grid-column: 1 / -1;
+  align-self: start;
   background: rgba(99,102,241,.08); border: 1px solid rgba(129,140,248,.45);
   border-radius: 14px; padding: 14px 16px;
 }
@@ -60,6 +61,9 @@ button.ghost { background: #0f172a; }
 .session-bill-total { color: #f8fafc; font-size: 20px; font-weight: 800; white-space: nowrap; }
 .session-bill-actions { display: flex; gap: 8px; margin: 12px 0; }
 .session-bill-actions button { flex: 0 1 220px; font-size: 13px; }
+.session-bill-actions { flex-wrap: wrap; }
+.session-bill .session-bill-actions button { flex: 1 1 130px; }
+button.pay-booking { background: #6366f1; color: #fff; border: none; }
 button.print-session { background: #0e9f6e; color: #fff; border: none; }
 button.settle-session { background: #6366f1; color: #fff; border: none; }
 .session-bill-orders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
@@ -177,8 +181,8 @@ button.mark-unpaid { background: #0f172a; color: #fcd34d; border: 1px solid #924
   body * { visibility: hidden; }
   #receipt, #receipt * { visibility: visible; }
   #receipt {
-    display: block; position: absolute; top: 0; left: 0;
-    width: 72mm; padding: 2mm 3mm;
+    display: block; position: absolute; top: 0; left: 4mm;
+    width: 72mm; padding: 3mm 0 6mm;
     font-family: "Courier New", Courier, monospace;
     color: #000; font-size: 12px; line-height: 1.35;
   }
@@ -197,4 +201,13 @@ button.mark-unpaid { background: #0f172a; color: #fcd34d; border: 1px solid #924
 #receipt .r-qr canvas { display: block; max-width: 100%; height: auto; }
 #receipt .r-qr-label { margin-top: 3px; font-size: 11px; font-weight: 700; }
 .room-alert-link { color: #93c5fd; font-weight: 800; text-decoration: none; margin-left: 10px; }
-@page { margin: 0; }
+@page { margin: 0; size: 80mm auto; }
+
+/* One colour per status, for order badges and item badges alike. */
+.pill.new, .pill.item-st-pending         { background: #dc2626; color: #fff; }
+.pill.accepted, .pill.item-st-accepted   { background: #2563eb; color: #fff; }
+.pill.preparing, .pill.item-st-preparing { background: #f59e0b; color: #111827; }
+.pill.ready, .pill.item-st-ready         { background: #16a34a; color: #fff; }
+.pill.partially_served                   { background: #0891b2; color: #fff; }
+.pill.served, .pill.item-st-served       { background: #7c3aed; color: #fff; }
+.pill.cancelled, .pill.item-st-cancelled { background: #4b5563; color: #d1d5db; text-decoration: line-through; }

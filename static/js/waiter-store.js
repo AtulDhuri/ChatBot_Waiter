@@ -24,7 +24,7 @@
   var activeZone = null;
   var rooms = { enabled: false, bookings: [] };
   var roomDetails = {};
-  var roomLines = [];
+  var activeRoomLines = [];
 
   function apiUrl(path) {
     if (!slug) return path;
@@ -58,7 +58,7 @@ function json(r) {
   function refreshRooms() {
     return api('/rooms/bootstrap').then(function (data) {
       rooms = { enabled: true, bookings: data.bookings || [] };
-      roomLines = (data.lines || []).map(function (line) {
+      activeRoomLines = (data.lines || []).map(function (line) {
         return {
           id: line.id,
           t: roomKey(line.booking_no),
@@ -81,7 +81,7 @@ function json(r) {
       // will recover.
       if (err && err.status === 403) {
         rooms = { enabled: false, bookings: [] };
-        roomLines = [];
+        activeRoomLines = [];
       }
       return rooms;
     });
@@ -91,7 +91,8 @@ function json(r) {
     if (refreshing) { refreshQueued = true; return refreshing; }
     refreshing = Promise.all([api('/waiter/bootstrap'), refreshRooms()]).then(function (results) {
       var data = results[0];
-      var serialized = JSON.stringify({ waiter: data, rooms: rooms.bookings, roomLines: roomLines });
+      // roomsOn: switching the module off must redraw even with no bookings.
+      var serialized = JSON.stringify({ waiter: data, roomsOn: rooms.enabled, rooms: rooms.bookings, roomLines: activeRoomLines });
       if (serialized === lastSerialized) return state;
       lastSerialized = serialized;
       state = data;
@@ -310,7 +311,7 @@ function json(r) {
     roomNo: roomNo,
     isRoomKey: isRoomKey,
     roomLines: roomLines,
-    allRoomLines: function () { return roomLines; },
+    allRoomLines: function () { return activeRoomLines; },
     roomTotals: roomTotals,
     loadRoom: loadRoom,
     sendRoomOrder: sendRoomOrder,

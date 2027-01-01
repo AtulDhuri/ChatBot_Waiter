@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.services import invoicing
+from app.services import entitlements, invoicing
 from app.services.spreadsheet import csv_safe
 from app.db import repository as repo
 from app.routes.deps import get_db, require_staff, tenant_matches
@@ -304,6 +304,8 @@ async def manager_room_checkout_alerts(
 ):
     """Open bookings whose checkout time has passed, with food balances."""
     rest = await _resolve_restaurant(db, restaurant, _principal)
+    if not await entitlements.has_module(db, int(_principal["tenantId"]), "rooms"):
+        return {"alerts": []}
     return {"alerts": await rooms_repo.checkout_alerts(db, rest["id"])}
 
 

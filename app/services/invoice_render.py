@@ -22,7 +22,8 @@ body { font: 12px/1.35 'Courier New', monospace; color: #000; margin: 0; }
 hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; }
 table { width: 100%; border-collapse: collapse; }
 td, th { padding: 1px 0; vertical-align: top; text-align: left; }
-.n { text-align: right; white-space: nowrap; padding-left: 4px; }
+.n, .num { text-align: right; white-space: nowrap; padding-left: 4px; }
+tr.sec td, tr.sub td { font-weight: bold; }
 .qr { display: flex; justify-content: center; margin: 6px 0; }
 """
 
@@ -50,7 +51,11 @@ def page(title: str, bodies: List[str], scripts: str = "", autoprint: bool = Fal
 def _item_table(lines: List[Dict[str, Any]]) -> str:
     out = ["<table><tr><th>Item</th><th class='n'>Qty</th><th class='n'>Rate</th>"
            "<th class='n'>Amount</th></tr>"]
+    day = None
     for line in lines:
+        if line.get("day") and line["day"] != day:
+            day = line["day"]
+            out.append(f"<tr class='b'><td colspan='4'>{_e(day)}</td></tr>")
         code = f" <small>[{_e(line['hsn_sac'])}]</small>" if line.get("hsn_sac") else ""
         out.append(
             f"<tr><td>{_e(line['description'])}{code}</td><td class='n'>{line['quantity']}</td>"

@@ -6,6 +6,7 @@ from html import escape
 
 from typing import Any, Dict, List, Optional
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -15,10 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import repository as repo
+from app.modules.rooms import folio
 from app.modules.rooms import repository as rooms_repo
 from app.routes import invoice_routes
 from app.routes.deps import get_db, require_staff
-from app.services import billing, entitlements, invoicing, payments, tax_profile
+from app.services import billing, entitlements, invoice_render, invoicing, payments, tax_profile
 from app.services.auth import audit
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -199,6 +201,23 @@ async def update_booking(
                 status_code=409,
                 detail=f"Food bill has {totals['amount_due']:.2f} outstanding.",
             )
+    dates_changed = body.check_in_at is not None or body.check_out_at is not None
+    if dates_changed:
+        if booking["status"] != "OPEN" and body.status != "OPEN":
+            raise HTTPException(status_code=409, detail="Booking is not open.")
+        check_in, check_out = (
+            value if value is None or value.tzinfo
+            else value.replace(tzinfo=ZoneInfo(settings.room_bill_timezone))
+            for value in (body.check_in_at or booking["check_in_at"],
+                          body.check_out_at or booking["check_out_at"])
+        )
+        if check_in and check_out and check_out <= check_in:
+            raise HTTPException(status_code=422, detail="Checkout must be after check-in.")
+        await audit(db, "ROOM_BOOKING_DATES_CHANGED", user_id=principal["userId"],
+                    tenant_id=principal["tenantId"],
+                    detail={"booking_no": booking_no,
+                            "from": [str(booking["check_in_at"]), str(booking["check_out_at"])],
+                            "to": [str(check_in), str(check_out)]})
     await rooms_repo.update_booking(
         db,
         int(booking["id"]),
@@ -230,7 +249,7 @@ async def create_room_order(
     if booking.get("checkout_overdue"):
         raise HTTPException(
             status_code=409,
-            detail="Checkout time has passed for this booking. Settle the food bill before adding more items.",
+            detail="Checkout time has passed for this booking. A manager can change the checkout date to add more items.",
         )
     room = " ".join(body.room_number.split())[:32] or (
         booking["rooms"][0] if booking["rooms"] else ""
@@ -306,6 +325,18 @@ async def booking_bill(
     }
 
 
+@router.get("/bookings/{booking_no}/folio")
+async def booking_folio(
+    booking_no: str,
+    db: AsyncSession = Depends(get_db),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    """The whole stay as one bill: items by date, tax once at the end."""
+    _require_rooms(principal)
+    rid = int(principal["outletId"])
+    return await folio.build(db, rid, await _booking_or_404(db, rid, booking_no))
+
+
 @router.post("/bookings/{booking_no}/paid")
 async def mark_booking_paid(
     booking_no: str,
@@ -348,7 +379,7 @@ async def close_booking(
     db: AsyncSession = Depends(get_db),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
-    _require_rooms(principal)
+    _require_room_manager(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
@@ -357,8 +388,6 @@ async def close_booking(
             status_code=409,
             detail=f"Food bill has {totals['amount_due']:.2f} outstanding.",
         )
-    if body.force and principal.get("role") not in {"admin", "manager"}:
-        raise HTTPException(status_code=403, detail="Manager approval required.")
     await rooms_repo.update_booking(db, int(booking["id"]), status="CLOSED")
     await audit(db, "ROOM_BOOKING_CLOSED", user_id=principal["userId"],
                 tenant_id=principal["tenantId"],
@@ -376,67 +405,29 @@ async def room_receipt(
     _require_rooms(principal)
     rid = int(principal["outletId"])
     booking = await _booking_or_404(db, rid, booking_no)
-    daily = await rooms_repo.booking_daily_bills(
-        db, int(booking["id"]), settings.room_bill_timezone
-    )
-    totals = await rooms_repo.booking_totals(db, int(booking["id"]))
+    bill = await folio.build(db, rid, booking)
+    live = await invoicing.live_invoices_for_orders(db, bill["order_ids"])
+    # One invoice covering the whole stay is the official bill: print it, by date.
+    if bill["order_ids"] and set(live) == set(bill["order_ids"]) and len(set(live.values())) == 1:
+        inv = await invoicing.invoice_detail(db, rid, next(iter(live.values())))
+        days = {x["order_id"]: d["label"] for d in bill["days"] for x in d["lines"]}
+        for item in inv["items"]:
+            item["day"] = days.get(item["order_id"])
+        upi = await invoice_routes._upi(db, rid)
+        return HTMLResponse(invoice_render.page(
+            inv["invoice_number"], [invoice_render.invoice_body(inv, upi)], autoprint=True))
     rest = await repo.get_restaurant_by_id(db, rid)
-    live_ids = [o["id"] for day in daily for o in day["orders"] if o["status"] != "cancelled"]
-    # Once billed, the guest gets the official invoice, not this statement.
-    if await invoicing.live_invoices_for_orders(db, live_ids):
-        return HTMLResponse(await invoice_routes.render_order_receipts(db, rid, live_ids))
-    payee = (rest or {}).get("upi_name") or (rest or {}).get("name") or ""
-    vpa = (rest or {}).get("upi_vpa") or ""
-    upi = (
-        payments.build_upi_uri(vpa, payee, totals["amount_due"])
-        if vpa and payments.is_valid_vpa(vpa) and totals["amount_due"] > 0
-        else ""
-    )
-    rows = ""
-    for day in daily:
-        label = (
-            datetime.strptime(day["date"], "%Y-%m-%d").strftime("%d %b %Y")
-            if day["date"] else "Unknown date"
-        )
-        rows += f"<tr class='day'><td colspan='5'><b>{label}</b></td></tr>"
-        for order in day["orders"]:
-            if order["status"] == "cancelled":
-                continue
-            rows += (
-                f"<tr><td>{escape(order['order_no'])}</td>"
-                f"<td>{escape(order.get('room_number') or '')}</td>"
-                f"<td>{order['status']}</td><td>{order['payment_status']}</td>"
-                f"<td style='text-align:right'>{float(order['total']):.2f}</td></tr>"
-            )
-        rows += (
-            f"<tr class='daytotal'><td colspan='4'>{label} food total "
-            f"(paid {day['paid_total']:.2f}, due {day['amount_due']:.2f})</td>"
-            f"<td style='text-align:right'>{day['food_total']:.2f}</td></tr>"
-        )
-    qr = (
-        f"<div id='qr'></div><script src='/qrcode.min.js'></script>"
-        f"<script>new QRCode(document.getElementById('qr'),"
-        f"{{text:{json.dumps(upi).replace('<', '\\u003c')},width:180,height:180}});</script>"
-        if upi else ""
-    )
-    return f"""<!doctype html><html><head><meta charset='utf-8'>
-    <title>Room food bill — Booking {escape(booking['booking_no'])}</title>
-    <style>body{{font-family:Arial;max-width:640px;margin:24px auto;padding:0 16px}}
-    table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd;text-align:left}}
-    .total{{font-size:22px;font-weight:bold;margin-top:16px}}#qr{{margin-top:16px}}
-    .day td{{background:#eee;font-size:15px}}.daytotal td{{font-weight:bold;border-top:2px solid #333}}</style>
-    </head><body>
-    <h1>{escape((rest or {}).get('name') or '')}</h1>
-    <h2>Room food statement (Provisional Bill)</h2>
-    <p>Not a tax invoice.</p>
-    <p>Booking ID: <b>{escape(booking['booking_no'])}</b><br>
-    Guest: {escape(booking['guest_name'])}<br>
-    Room Number: {escape(', '.join(booking['rooms']))}</p>
-    <table><thead><tr><th>Order</th><th>Room</th><th>Status</th><th>Payment</th><th>Total</th></tr></thead>
-    <tbody>{rows}</tbody></table>
-    <div class='total'>Food total: {totals['food_total']:.2f}<br>
-    Paid: {totals['paid_total']:.2f}<br>
-    Amount due: {totals['amount_due']:.2f}</div>
-    {qr}
-    <script>window.addEventListener('load',function(){{window.print();}});</script>
-    </body></html>"""
+    receipt = await repo.get_receipt_profile(db, rid)
+    rules = await tax_profile.rules_for(db, rid)
+    seller = {**receipt, "name": receipt.get("name") or (rest or {}).get("name")}
+    if rules:
+        seller.update(legal_name=rules.legal_name, address=rules.address, gstin=rules.gstin)
+    vpa, payee = await payments.outlet_upi(db, rest)
+    scripts = ""
+    if vpa and payments.is_valid_vpa(vpa) and bill["due"] > 0:
+        uri = json.dumps(payments.build_upi_uri(vpa, payee, bill["due"])).replace("<", "\\u003c")
+        scripts = ("<div class='qr' id='qr'></div><script src='/qrcode.min.js'></script>"
+                   "<script>new QRCode(document.getElementById('qr'),"
+                   f"{{text:{uri},width:150,height:150}});</script>")
+    return HTMLResponse(folio.render(bill, seller, scripts))
+

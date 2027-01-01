@@ -61,9 +61,9 @@ def validate_selection(modules: Iterable[str]) -> set[str]:
 
 
 def _row_defaults(rows) -> Dict[str, bool]:
-    if not rows:
-        return {code: code in DEFAULT_ENABLED for code in MODULE_CODES}
-    values = {code: False for code in MODULE_CODES}
+    # A module without a row keeps its default, so adding one row by hand in the
+    # database never switches the other modules off.
+    values = {code: code in DEFAULT_ENABLED for code in MODULE_CODES}
     for row in rows:
         code = row["module_code"]
         if code in values:
@@ -214,6 +214,14 @@ async def set_modules(
         """), {"tid": int(tenant_id), "code": code, "enabled": values[code]})
     invalidate_tenant(tenant_id)
     return values
+
+
+async def locked_modules(db: AsyncSession, tenant_id: int) -> list[str]:
+    """Modules the restaurant admin may not change."""
+    rows = (await db.execute(text(
+        "SELECT module_code FROM tenant_modules WHERE tenant_id = :tid AND locked"
+    ), {"tid": int(tenant_id)})).scalars().all()
+    return [code for code in MODULE_CODES if code in set(rows)]
 
 
 async def module_catalog(db: AsyncSession) -> list[Dict[str, object]]:

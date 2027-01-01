@@ -9,6 +9,7 @@ from html import escape
 from typing import Any, Dict, List, Optional
 
 from app.config import settings
+from app.services import invoice_render
 from app.services.tax_profile import TaxProfile, tax_on
 
 logger = logging.getLogger(__name__)
@@ -201,36 +202,25 @@ def render_invoice_html(
     cur = bill["currency"]
     rows = _section_rows(bill, cur)
     now = datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-    return f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Provisional Bill</title>
-<style>
-  body {{ font-family: Arial, Helvetica, sans-serif; color:#222; margin:24px; }}
-  h1 {{ font-size:20px; margin:0 0 4px; }}
-  .meta {{ color:#666; font-size:13px; margin-bottom:16px; }}
-  table {{ width:100%; border-collapse:collapse; font-size:14px; }}
-  th, td {{ padding:8px 6px; border-bottom:1px solid #eee; text-align:left; }}
-  th.num, td.num {{ text-align:right; }}
-  tfoot td {{ border:none; font-weight:bold; }}
-  tr.sec td {{ background:#f5f5f5; font-weight:bold; }}
-  tr.sub td {{ font-weight:bold; }}
-  tr.gst td {{ color:#666; font-size:13px; }}
-  .total {{ font-size:16px; }}
-</style></head>
-<body>
-  <h1>{escape(str(restaurant_name))}</h1>
-  <h2>Provisional Bill</h2>
-  <div class="meta">Not a tax invoice &middot; Table {escape(str(table_number))} &middot; {now}</div>
+    # 72mm, the same thermal layout as invoices.
+    body = f"""<div class="receipt">
+  <div class="c big">{escape(str(restaurant_name))}</div>
+  <div class="c b">Provisional Bill</div>
+  <div class="c">Not a tax invoice</div>
+  <div>Table {escape(str(table_number))}</div><div>{now}</div>
+  <hr>
   <table>
     <thead><tr><th>Item</th><th class="num">Qty</th>
-      <th class="num">Price</th><th class="num">Total</th></tr></thead>
+      <th class="num">Rate</th><th class="num">Amount</th></tr></thead>
     <tbody>{rows}</tbody>
     <tfoot>
-      <tr class="total"><td colspan="3" class="num">Grand Total</td>
+      <tr class="big"><td colspan="3">TOTAL</td>
         <td class="num">{cur}{bill['total']:.2f}</td></tr>
     </tfoot>
   </table>
-  <p class="meta">Thank you for dining with us!</p>
-</body></html>"""
+  <hr><div class="c">Thank you for dining with us!</div>
+</div>"""
+    return invoice_render.page("Provisional Bill", [body])
 
 
 def render_invoice_pdf(html: str) -> Optional[bytes]:

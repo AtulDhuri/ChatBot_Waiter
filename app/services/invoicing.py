@@ -404,6 +404,18 @@ async def finalize(
     if (pay_in_full_mode is None and not payments
             and any(o["payment_status"] == "verified" for o in orders)):
         raise HTTPException(409, "An order is already marked paid. Record how it was paid.")
+    # A room booking's unpaid food goes on one invoice, never order by order.
+    left_out = (await db.execute(text("""
+        SELECT count(*) FROM orders o
+         WHERE o.restaurant_id = :rid AND o.id <> ALL(:ids)
+           AND o.booking_id IN (SELECT booking_id FROM orders WHERE id = ANY(:ids))
+           AND o.status <> 'cancelled' AND o.payment_status <> 'verified'
+           AND NOT EXISTS (SELECT 1 FROM invoice_orders io WHERE io.order_id = o.id AND io.active)
+           AND EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.status <> 'cancelled')
+    """), {"rid": restaurant_id, "ids": ids})).scalar_one()
+    if left_out:
+        raise HTTPException(409, "Room food is billed once for the whole booking. "
+                                 "Use Mark booking PAID or include all of its orders.")
     lines = await _billable_lines(db, ids)
     if not lines:
         raise HTTPException(409, "There is nothing to bill.")

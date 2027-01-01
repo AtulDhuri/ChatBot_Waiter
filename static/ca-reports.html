@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta charset="utf-8" /><script src="/js/desktop-only.js"></script><meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>DineOS — CA Reports</title>
   <link rel="stylesheet" href="/css/common.css" />
   <link rel="stylesheet" href="/css/ca-reports.css" />
@@ -61,15 +61,15 @@
             <select id="customer_type">
               <option value="">From the order</option><option value="walk_in">Walk-in</option>
               <option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option>
-              <option value="room_guest">Hotel Room Guest</option>
+              <option value="room_guest" data-module-ui="rooms" hidden>Hotel Room Guest</option>
             </select>
           </label>
           <label>Customer / guest name <input id="customer_name" maxlength="120" /></label>
           <label>Customer GSTIN <input id="customer_gstin" maxlength="15" /></label>
           <label>Customer address <input id="customer_address" maxlength="300" /></label>
           <label>Contact number <input id="contact_number" maxlength="20" /></label>
-          <label>Room number <input id="room_number" maxlength="32" /></label>
-          <label>Booking reference <input id="booking_reference" maxlength="40" /></label>
+          <label data-module-ui="rooms">Room number <input id="room_number" maxlength="32" /></label>
+          <label data-module-ui="rooms">Booking reference <input id="booking_reference" maxlength="40" /></label>
           <label>Notes <input id="notes" maxlength="200" /></label>
         </div>
         <div class="bar">

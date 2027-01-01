@@ -448,6 +448,8 @@
       var members = bySession[key];
       var billable = members.filter(function (o) { return o.status !== 'cancelled'; });
       var unpaid = billable.some(function (o) { return o.payment_status !== 'verified'; });
+      // A booking is always one bill, even with a single or paid order.
+      if (key.indexOf('booking:') === 0 && billable.length) return;
       if (billable.length < 2 || !unpaid) delete bySession[key];
     });
     return bySession;
@@ -534,12 +536,27 @@
         members.map(function (o) { return esc(o.order_no); }).join(', ')
       : 'Table ' + esc(bill.table_number) + ' · ' + members.length + ' orders · ' +
         members.map(function (o) { return esc(o.order_no); }).join(', ');
+    if (isBooking) {
+      sub = members.map(function (o) {
+        var wait = '';
+        if (ACTIVE_STATUSES[o.status]) {
+          var info = elapsedInfo(elapsedMinutes(o.created_at));
+          wait = " <span class='elapsed-badge elapsed-" + info.cls + "' data-placed-at='" + esc(o.created_at) + "'>" +
+            info.label + ' ' + info.urgency + '</span>';
+        }
+        return '<span>' + esc(o.order_no) + " <span class='pill " + esc(o.status) + "'>" + esc(o.status) + '</span>' + wait + '</span>';
+      }).join(' \u00B7 ');
+    }
     var actions = isBooking
-      ? "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print food bill</button>"
+      ? (unpaid ? "<button class='pay-booking' data-booking-no='" + esc(first.booking_no) + "'>\u2713 Mark booking PAID</button>" : '') +
+        members.filter(function (o) { return ACTIVE_STATUSES[o.status]; }).map(function (o) {
+          return "<button class='cancel-order' data-id='" + esc(o.id) + "' data-order-no='" + esc(o.order_no) + "'>\u274C Cancel " + esc(o.order_no) + '</button>';
+        }).join('') +
+        "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print food bill</button>"
       : "<button class='print-session' data-session-id='" + esc(sessionId) + "'>🖨 Print combined receipt</button>" +
         (unpaid ? "<button class='settle-session' data-session-id='" + esc(sessionId) + "'>✓ Mark session PAID</button>" : '');
     var wrapper = document.createElement('div');
-    wrapper.className = 'session-bill';
+    wrapper.className = 'session-bill' + (isBooking ? ' booking' : '');
     wrapper.innerHTML =
       "<div class='session-bill-head'>" +
         "<div><div class='session-bill-title'>" + title + '</div>' +
@@ -550,6 +567,46 @@
       "<div class='session-bill-actions'>" + actions + '</div>' +
       "<div class='session-bill-orders'></div>";
     return wrapper;
+  }
+
+  // One bill for the whole stay, fetched from the server so that dates, tax and
+  // balance match the printed bill. The last copy is shown while refreshing.
+  var folioCache = {};
+
+  function folioHtml(f) {
+    var cur = f.currency;
+    function row(label, value, cls) {
+      return "<div class='" + (cls || 'row') + "'><span>" + esc(label) + '</span><span>' + value + '</span></div>';
+    }
+    return "<div class='bill'>" +
+      f.days.map(function (d) {
+        return "<div class='items'><div class='line'><span class='nm'><b>" + esc(d.label) + '</b></span></div>' +
+          d.lines.map(function (l) {
+            return "<div class='line'><span class='nm'>" + esc(l.quantity) + '\u00D7 ' + esc(l.name) + ' ' + (l.status ? itemStatusPill(l) : '') +
+              "</span><span class='amt'>" + money(cur, l.amount) + '</span></div>';
+          }).join('') + '</div>';
+      }).join('') +
+      "<div class='totals'>" + row('Subtotal', money(cur, f.subtotal)) +
+        f.taxes.map(function (t) { return row(t.label, money(cur, t.amount)); }).join('') +
+        (f.rounding ? row('Round off', money(cur, f.rounding)) : '') +
+        row('Total', money(cur, f.total), 'row grand') +
+        (f.paid ? row('Already paid', money(cur, f.paid)) + row('Due', money(cur, f.due), 'row grand') : '') +
+      '</div></div>';
+  }
+
+  function fillFolio(wrapper, no) {
+    function show(f) {
+      wrapper.querySelector('.session-bill-orders').innerHTML = folioHtml(f);
+      wrapper.querySelector('.session-bill-total').textContent = money(f.currency, f.total);
+    }
+    if (folioCache[no]) show(folioCache[no]);
+    sfetch('/rooms/bookings/' + encodeURIComponent(no) + '/folio')
+      .then(function (r) {
+        if (!r.ok) throw new Error('Could not load the booking bill');
+        return r.json();
+      })
+      .then(function (f) { folioCache[no] = f; show(f); })
+      .catch(function (e) { errEl.textContent = e.message; });
   }
 
   function render(orders) {
@@ -597,6 +654,15 @@
     var sessionContainers = {};
     orders.forEach(function (o) {
       ORDERS[o.id] = o;
+      var bookingKey = orderGroupKey(o);
+      if (bookingKey && bookingKey.indexOf('booking:') === 0 && groupedSessions[bookingKey]) {
+        if (!sessionContainers[bookingKey]) {
+          sessionContainers[bookingKey] = renderSessionHeader(bookingKey, groupedSessions[bookingKey]);
+          cardsEl.appendChild(sessionContainers[bookingKey]);
+          fillFolio(sessionContainers[bookingKey], o.booking_no);
+        }
+        return;
+      }
       var cur  = o.currency;
       var who  = o.order_type === 'room_service'
         ? '🛏 ' + esc(o.booking_no || ('#' + o.booking_id)) +
@@ -676,10 +742,32 @@
     Array.prototype.forEach.call(cardsEl.querySelectorAll('button.print-session'), function (btn) {
       btn.addEventListener('click', function () {
         var members = groupedSessions[btn.getAttribute('data-session-id')];
-        if (members) printReceipt(combinedBill(members));
+        if (!members) return;
+        if (members[0].booking_id) {
+          window.open('/rooms/bookings/' + encodeURIComponent(members[0].booking_no) + '/receipt', '_blank');
+          return;
+        }
+        printReceipt(combinedBill(members));
       });
     });
 
+    Array.prototype.forEach.call(cardsEl.querySelectorAll('button.pay-booking'), function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = askPaymentMode();
+        if (!mode) return;
+        btn.disabled = true;
+        sfetch('/rooms/bookings/' + encodeURIComponent(btn.getAttribute('data-booking-no')) + '/paid', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payment_method: mode }),
+        })
+          .then(function (r) {
+            if (!r.ok) return r.json().then(function (d) { throw new Error(d.detail || 'Could not settle the booking'); });
+            load();
+          })
+          .catch(function (e) { btn.disabled = false; errEl.textContent = e.message; });
+      });
+    });
     Array.prototype.forEach.call(cardsEl.querySelectorAll('button.settle-session'), function (btn) {
       btn.addEventListener('click', function () {
         var sessionId = btn.getAttribute('data-session-id');

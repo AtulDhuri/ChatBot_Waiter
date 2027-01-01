@@ -6,6 +6,7 @@
   var catalog = [];
   var enabled = {};
   var canEdit = false;
+  var locked = [];
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -29,17 +30,21 @@
   }
 
   function render() {
-    $('grid').innerHTML = catalog.map(function (m) {
+    $('grid').innerHTML = catalog.filter(function (m) {
+      return enabled[m.code] || locked.indexOf(m.code) < 0;
+    }).map(function (m) {
       var on = !!enabled[m.code];
+      var fixed = locked.indexOf(m.code) >= 0;
       var deps = (m.code === 'waiter' || m.code === 'customer' || m.code === 'rooms')
         ? '<span class="dep">Requires Kitchen</span>' : '';
       return '<div class="card' + (on ? '' : ' off') + '">' +
         '<div class="card-head"><span class="icon">' + (ICONS[m.code] || '🧩') + '</span>' +
         '<span class="name">' + esc(m.name) + '</span>' +
         '<label class="switch"><input type="checkbox" data-module="' + esc(m.code) + '"' +
-        (on ? ' checked' : '') + (canEdit ? '' : ' disabled') + ' />' +
+        (on ? ' checked' : '') + (canEdit && !fixed ? '' : ' disabled') + ' />' +
         '<span class="slider"></span></label></div>' +
         '<div class="desc">' + esc(m.description || '') + '</div>' + deps +
+        (fixed ? '<span class="dep">Managed by your provider</span>' : '') +
         '</div>';
     }).join('');
     $('save').disabled = !canEdit;
@@ -53,6 +58,7 @@
     ]).then(function (results) {
       canEdit = results[0].role === 'admin';
       catalog = results[1].modules || [];
+      locked = results[1].locked || [];
       enabled = {};
       (results[1].enabled || []).forEach(function (code) { enabled[code] = true; });
       render();
@@ -83,6 +89,7 @@
       enabled = {};
       (data.enabled || []).forEach(function (code) { enabled[code] = true; });
       catalog = data.modules || catalog;
+      locked = data.locked || [];
       render();
       setStatus('Modules updated.', true);
     }).catch(function (e) { setStatus(e.message, false); });
