@@ -33,7 +33,7 @@ async def crawl(
     name: str = Form(default=""),
     upi_vpa: str = Form(default=""),
     upi_name: str = Form(default=""),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Parse an uploaded PDF menu into chunks, embeddings and menu items.
@@ -87,7 +87,7 @@ async def crawl(
 @router.post("/json", response_model=CrawlResponse)
 async def crawl_json(
     body: MenuJsonIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Ingest a structured JSON menu directly — no PDF, no regex extractor.

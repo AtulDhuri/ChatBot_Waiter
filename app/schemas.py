@@ -215,6 +215,9 @@ class OrderCreate(BaseModel):
     session_id: str
     cart: Optional[List[CartItem]] = None
     order_type: str = Field(default="dine_in", pattern="^(dine_in|takeaway)$")
+    # Client-generated ID; resending the same ID returns the first order.
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=64,
+                                      pattern="^[A-Za-z0-9_-]+$")
     # In the current demo, the client asserts payment. Later this is replaced
     # by a gateway webhook. "paid_unverified" means paid but not yet confirmed.
     payment_status: str = Field(
@@ -431,6 +434,9 @@ class OrderCreate(BaseModel):
     session_id: str
     cart: Optional[List[CartItem]] = None
     order_type: str = Field(default="dine_in", pattern="^(dine_in|takeaway)$")
+    # Client-generated ID; resending the same ID returns the first order.
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=64,
+                                      pattern="^[A-Za-z0-9_-]+$")
     payment_status: str = Field(
         default="paid_unverified",
         pattern="^(paid_unverified|verified|unpaid)$",

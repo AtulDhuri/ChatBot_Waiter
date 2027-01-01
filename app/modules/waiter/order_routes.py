@@ -11,6 +11,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -21,7 +22,8 @@ from app.db import repository as repo
 from app.modules.waiter import repository as waiter_repo
 from app.routes import invoice_routes
 from app.routes.deps import get_db, require_staff
-from app.services import billing, invoicing, payments, pricing, tax_profile
+from app.services import (billing, idempotency, invoicing, payments, pricing,
+                          receipt_printing, tax_profile)
 from app.services.auth import audit
 
 router = APIRouter(tags=["waiter"])
@@ -206,6 +208,9 @@ class WaiterOrderItem(BaseModel):
 class WaiterOrderCreate(BaseModel):
     table_key: str = Field(min_length=2, max_length=32)
     items: List[WaiterOrderItem] = Field(min_length=1, max_length=100)
+    # Client-generated ID; resending the same ID returns the first order.
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=64,
+                                      pattern="^[A-Za-z0-9_-]+$")
 
 
 class WaiterPayment(BaseModel):
@@ -214,7 +219,7 @@ class WaiterPayment(BaseModel):
 
 @router.get("/waiter/bootstrap")
 async def waiter_bootstrap(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Everything the picture waiter needs in one round-trip."""
@@ -390,7 +395,7 @@ async def waiter_bootstrap(
 @router.post("/waiter/orders")
 async def waiter_create_order(
     body: WaiterOrderCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -411,6 +416,14 @@ async def waiter_create_order(
             raise HTTPException(status_code=422, detail="Invalid parcel number.")
 
     await _require_table_access(db, principal, table_number, order_type)
+    await repo.lock_table(db, rid, table_number)
+    request_key = None
+    if body.request_id:
+        request_key = f"w:{principal.get('userId')}:{body.request_id}"
+        previous = await idempotency.claim(
+            db, rid, request_key, body.model_dump(include={"table_key", "items"}))
+        if previous:
+            return previous
 
     menu_rows = await repo.get_menu_items(db, rid)
     menu_by_id = {int(row["id"]): row for row in menu_rows}
@@ -493,19 +506,22 @@ async def waiter_create_order(
             "total": bill["total"],
         },
     )
-    return {
+    response = {
         "ok": True,
         "order_id": order["id"],
         "order_no": order["order_no"],
         "total": bill["total"],
         "items": order.get("order_items") or [],
     }
+    if request_key:
+        await idempotency.save(db, rid, request_key, jsonable_encoder(response))
+    return response
 
 
 @router.post("/waiter/orders/{order_id}/undo")
 async def waiter_undo_order(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -533,7 +549,7 @@ async def waiter_undo_order(
 @router.post("/waiter/items/{item_id}/served")
 async def waiter_mark_served(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -562,7 +578,7 @@ async def waiter_mark_served(
 @router.post("/waiter/items/{item_id}/ready")
 async def waiter_undo_served(
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Undo a just-served item back to ready (waiter toast undo)."""
@@ -609,7 +625,7 @@ async def waiter_undo_served(
 
 @router.post("/waiter/parcels")
 async def waiter_new_parcel(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -623,7 +639,7 @@ async def waiter_new_parcel(
 @router.post("/waiter/tables/{table_key}/bill")
 async def waiter_request_bill(
     table_key: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -648,13 +664,16 @@ async def waiter_request_bill(
 async def waiter_mark_paid(
     table_key: str,
     body: WaiterPayment,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
     rid = int(principal["outletId"])
     table_number, _order_type = _table_parts(table_key)
     await _require_table_access(db, principal, table_number, _order_type)
+    # Orders are read under the lock: food added meanwhile waits, and a second
+    # "Paid" tap finds the orders already closed.
+    await repo.lock_table(db, rid, table_number)
     orders = await waiter_repo.active_orders_for_table(db, rid, table_number)
     if not orders:
         raise HTTPException(status_code=404, detail="No active order for this table.")
@@ -712,7 +731,7 @@ async def waiter_mark_paid(
 @router.post("/waiter/tables/{table_key}/clean")
 async def waiter_mark_clean(
     table_key: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
@@ -726,7 +745,7 @@ async def waiter_mark_clean(
 @router.get("/waiter/receipt", response_class=HTMLResponse)
 async def waiter_settled_receipt(
     order_ids: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Official invoice of a table that has just been paid and closed."""
@@ -751,10 +770,55 @@ async def waiter_settled_receipt(
     return HTMLResponse(html)
 
 
+class PrintOrders(BaseModel):
+    order_ids: List[int] = Field(min_length=1, max_length=200)
+
+
+@router.post("/waiter/print")
+async def waiter_print_orders(
+    body: PrintOrders,
+    preview: bool = False,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Thermal print of a table that has just been paid and closed."""
+    _require_waiter(principal)
+    rid = int(principal["outletId"])
+    ids = sorted(set(body.order_ids))
+    rows = (await db.execute(
+        text("SELECT table_number, order_type FROM orders "
+             "WHERE restaurant_id = :rid AND id = ANY(:ids) AND order_type <> 'room_service'"),
+        {"rid": rid, "ids": ids},
+    )).all()
+    if len(rows) != len(ids):
+        raise HTTPException(status_code=404, detail="Order not found.")
+    for table_number, order_type in set((r[0], r[1]) for r in rows):
+        await _require_table_access(db, principal, table_number, order_type)
+    return await receipt_printing.print_orders(db, rid, ids, principal.get("userId"), preview)
+
+
+@router.post("/waiter/tables/{table_key}/print")
+async def waiter_print_table(
+    table_key: str,
+    preview: bool = False,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    _require_waiter(principal)
+    rid = int(principal["outletId"])
+    table_number, order_type = _table_parts(table_key)
+    await _require_table_access(db, principal, table_number, order_type)
+    orders = await waiter_repo.active_orders_for_table(db, rid, table_number)
+    if not orders:
+        raise HTTPException(status_code=404, detail="No active order for this table.")
+    return await receipt_printing.print_orders(
+        db, rid, [int(o["id"]) for o in orders], principal.get("userId"), preview)
+
+
 @router.get("/waiter/tables/{table_key}/receipt", response_class=HTMLResponse)
 async def waiter_receipt(
     table_key: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)

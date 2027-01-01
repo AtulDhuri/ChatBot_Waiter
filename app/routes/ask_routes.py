@@ -13,7 +13,7 @@ router = APIRouter(prefix="/ask", tags=["ask"])
 
 @router.post("", response_model=AskResponse)
 async def ask(
-    body: AskRequest, request: Request, db: AsyncSession = Depends(get_db)
+    body: AskRequest, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
     # Validate the session (ties the request to a table + device/UA).
     row = await resolve_session(body.session_id, db, request)

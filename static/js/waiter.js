@@ -398,7 +398,10 @@
     S.markPaid(k, mode).then(function(res){
       bill = null; renderBill();
       // The official invoice exists only once payment is recorded.
-      if(res.invoices && res.invoices.length) window.open('/waiter/receipt?order_ids='+res.order_ids.join(','),'_blank');
+      if(res.invoices && res.invoices.length){
+        var ids = res.order_ids;
+        thermalPrint('/waiter/print', {order_ids:ids}, function(){ window.open('/waiter/receipt?order_ids='+ids.join(','),'_blank'); });
+      }
       carts[k] = [];
       localParcels = localParcels.filter(function(x){ return x!==k; });
       beep(1320); setTimeout(function(){beep(1568);},150);
@@ -582,14 +585,19 @@
     }
     // bill sheet
     if(d.roomBill && openKey){
-      window.open('/rooms/bookings/'+encodeURIComponent(S.roomNo(openKey))+'/receipt','_blank');
+      var room = '/rooms/bookings/'+encodeURIComponent(S.roomNo(openKey));
+      thermalPrint(room+'/print', null, function(){ window.open(room+'/receipt','_blank'); });
       return;
     }
     if(d.bill){ sheet=false; renderTicket(); openBill(openKey); return; }
     if(d.billclose){ bill=null; renderBill(); return; }
     if(d.mode && bill){ bill.mode=d.mode; bill.given=0; renderBill(); return; }
     if(d.given && bill){ bill.given=+d.given; renderBill(); return; }
-    if(d.print && bill){ window.open('/waiter/tables/'+encodeURIComponent(bill.k)+'/receipt','_blank'); return; }
+    if(d.print && bill){
+      var table = '/waiter/tables/'+encodeURIComponent(bill.k);
+      thermalPrint(table+'/print', null, function(){ window.open(table+'/receipt','_blank'); });
+      return;
+    }
     if(d.paid && bill){ markPaid(); return; }
     if(d.serve){ serve(+d.serve); return; }
     if(d.cat){ cat=d.cat; query=''; $('find').value=''; renderCats(); renderDishes(); $('menu').scrollTop=0; return; }

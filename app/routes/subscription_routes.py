@@ -36,7 +36,7 @@ router = APIRouter(tags=["subscription"])
 @router.get("/subscription/status")
 async def my_subscription(
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Reachable even when expired, so the UI can show a renewal prompt."""
     if principal.get("role") not in {"admin", "manager"}:
@@ -55,7 +55,7 @@ async def my_subscription(
 @router.get("/subscription/plans")
 async def subscription_plans(
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     if principal.get("role") not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="Manager access required.")
@@ -65,7 +65,7 @@ async def subscription_plans(
 @router.get("/subscription/modules")
 async def subscription_modules(
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     if principal.get("role") not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="Manager access required.")
@@ -89,7 +89,7 @@ class ModulesIn(BaseModel):
 async def update_subscription_modules(
     body: ModulesIn,
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     if principal.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only the restaurant admin can change modules.")
@@ -137,7 +137,7 @@ def _require_admin(principal: Dict[str, Any]) -> None:
 async def start_checkout(
     body: CheckoutIn,
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Create a Razorpay order for a plan. Works for expired tenants too."""
     _require_admin(principal)
@@ -160,7 +160,7 @@ async def start_checkout(
 async def verify_checkout(
     body: VerifyIn,
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Called by the browser right after Checkout succeeds. The signature
     proves Razorpay confirmed this order/payment pair; the webhook may have
@@ -185,7 +185,7 @@ async def verify_checkout(
 async def order_status(
     order_id: str,
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Polled by the success/failure pages."""
     _require_admin(principal)
@@ -196,7 +196,7 @@ async def order_status(
 
 
 @router.post("/webhooks/razorpay")
-async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db, scope="function")):
     """Razorpay -> us. Public endpoint, authenticated only by the HMAC signature.
 
     Status codes matter because Razorpay retries non-2xx responses:
@@ -238,7 +238,7 @@ async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db))
 @router.get("/subscription/history")
 async def my_subscription_history(
     principal: Dict[str, Any] = Depends(require_staff_allow_expired),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     if principal.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Administrator access required.")
@@ -277,7 +277,7 @@ class ModulesIn(BaseModel):
 
 @router.get("/platform/tenants/{tenant_id}/modules")
 async def platform_get_modules(
-    tenant_id: int, _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+    tenant_id: int, _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db, scope="function"),
 ):
     state = await svc.get_state(db, tenant_id, use_cache=False)
     if state is None:
@@ -295,7 +295,7 @@ async def platform_get_modules(
 @router.put("/platform/tenants/{tenant_id}/modules")
 async def platform_set_modules(
     tenant_id: int, body: ModulesIn,
-    actor: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+    actor: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db, scope="function"),
 ):
     state = await svc.get_state(db, tenant_id, use_cache=False)
     if state is None:
@@ -314,7 +314,7 @@ async def platform_set_modules(
 
 @router.get("/platform/tenants/{tenant_id}/subscription")
 async def platform_get_subscription(
-    tenant_id: int, _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+    tenant_id: int, _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db, scope="function"),
 ):
     state = await svc.get_state(db, tenant_id, use_cache=False)
     if state is None:
@@ -325,7 +325,7 @@ async def platform_get_subscription(
 @router.post("/platform/tenants/{tenant_id}/subscription/renew")
 async def platform_renew(
     tenant_id: int, body: RenewIn,
-    actor: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+    actor: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db, scope="function"),
 ):
     try:
         state = await svc.renew_subscription(
@@ -344,7 +344,7 @@ async def platform_renew(
 @router.put("/platform/tenants/{tenant_id}/subscription/grace-period")
 async def platform_set_grace(
     tenant_id: int, body: GraceIn,
-    _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db),
+    _: str = Depends(require_platform_admin), db: AsyncSession = Depends(get_db, scope="function"),
 ):
     result = await db.execute(
         text("UPDATE tenants SET grace_period_days=:g WHERE id=:tid"),

@@ -744,7 +744,8 @@
         var members = groupedSessions[btn.getAttribute('data-session-id')];
         if (!members) return;
         if (members[0].booking_id) {
-          window.open('/rooms/bookings/' + encodeURIComponent(members[0].booking_no) + '/receipt', '_blank');
+          var booking = '/rooms/bookings/' + encodeURIComponent(members[0].booking_no);
+          thermalPrint(booking + '/print', null, function () { window.open(booking + '/receipt', '_blank'); });
           return;
         }
         printReceipt(combinedBill(members));
@@ -867,6 +868,12 @@
 
   function printReceipt(o) {
     if (!o) return;
+    thermalPrint('/invoicing/print', { order_ids: o.order_ids || [o.id] },
+      function () { browserReceipt(o); });
+  }
+
+  // On-screen receipt, used only while no thermal printer is set up.
+  function browserReceipt(o) {
     // Official invoices are rendered by the server from the stored record.
     var ids = o.order_ids || [o.id];
     if (o.invoice_number) {
@@ -1064,6 +1071,84 @@
       .then(function (cfg) { RECEIPT_CFG = cfg || {}; closeReceiptSettings(); })
       .catch(function (e) { errEl.textContent = e.message; })
       .then(function () { btn.disabled = false; });
+  };
+
+  // ── Thermal printer settings ──────────────────────────────────────────────
+  function el(id) { return document.getElementById(id); }
+
+  function showPrinterFields() {
+    var conn = el('prConnection').value;
+    Array.prototype.forEach.call(document.querySelectorAll('#printerModalBg [data-conn]'), function (n) {
+      n.style.display = n.getAttribute('data-conn') === conn ? '' : 'none';
+    });
+  }
+
+  function printerForm() {
+    return {
+      connection:   el('prConnection').value,
+      host:         el('prConnection').value === 'network' ? el('prHost').value.trim() : '',
+      port:         Number(el('prPort').value) || 9100,
+      printer_name: el('prName').value,
+      paper_width:  Number(el('prWidth').value),
+      copies:       Number(el('prCopies').value) || 1,
+      auto_cut:     el('prCut').checked,
+      print_qr:     el('prQr').checked,
+    };
+  }
+
+  function closePrinterSettings() { el('printerModalBg').classList.remove('open'); }
+
+  el('printerSettingsBtn').onclick = function () {
+    printerApi('/invoicing/printer', null, 'GET').then(function (data) {
+      var s = data.settings || {};
+      var names = data.windows_printers || [];
+      if (s.printer_name && names.indexOf(s.printer_name) < 0) names = names.concat(s.printer_name);
+      el('prName').innerHTML = "<option value=''>Choose a printer</option>" + names.map(function (n) {
+        return "<option value='" + esc(n) + "'>" + esc(n) + '</option>';
+      }).join('');
+      el('prConnection').value = s.connection || 'network';
+      el('prHost').value       = s.host || '';
+      el('prPort').value       = s.port || 9100;
+      el('prName').value       = s.printer_name || '';
+      el('prWidth').value      = String(s.paper_width || 80);
+      el('prCopies').value     = s.copies || 1;
+      el('prCut').checked      = s.auto_cut !== false;
+      el('prQr').checked       = s.print_qr !== false;
+      el('prMsg').textContent  = '';
+      showPrinterFields();
+      el('printerModalBg').classList.add('open');
+    }).catch(function (e) { errEl.textContent = e.message; });
+  };
+
+  function printerAction(button, url, method, done) {
+    button.disabled = true;
+    el('prMsg').textContent = '';
+    printerApi(url, printerForm(), method)
+      .then(done)
+      .catch(function (e) { el('prMsg').textContent = e.message; })
+      .then(function () { button.disabled = false; });
+  }
+
+  el('prConnection').onchange = showPrinterFields;
+  el('prCancel').onclick = closePrinterSettings;
+  el('printerModalBg').addEventListener('click', function (e) {
+    if (e.target === this) closePrinterSettings();
+  });
+  el('prPreview').onclick = function () {
+    printerApi('/invoicing/printer/preview?paper_width=' + el('prWidth').value, null, 'GET')
+      .then(function (data) { showReceiptPreview(data); })
+      .catch(function (e) { el('prMsg').textContent = e.message; });
+  };
+  el('prTest').onclick = function () {
+    printerAction(this, '/invoicing/printer/test', 'POST', function () {
+      el('prMsg').textContent = 'Test receipt sent to the printer.';
+    });
+  };
+  el('prSave').onclick = function () {
+    printerAction(this, '/invoicing/printer', 'PUT', function () {
+      closePrinterSettings();
+      printerToast('Printer settings saved');
+    });
   };
 
   document.getElementById('csvBtn').onclick = function () {

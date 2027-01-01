@@ -20,6 +20,7 @@ export var state = {
   statusNode: null, // the live-updating "your orders" card in the transcript
   billNode: null, // the live bill card in the transcript (auto-refreshes)
   orderSubmitting: false, // prevents duplicate checkout submissions
+  orderRequest: null, // {sig, id} of an order not yet confirmed by the server
 };
 
 // UI node references, populated by the render module.
@@ -37,6 +38,7 @@ export function saveSession() {
         zone: state.zone,
         paymentMode: state.paymentMode,
         cart: state.cart,
+        orderRequest: state.orderRequest,
       })
     );
   } catch (e) {}
@@ -50,6 +52,7 @@ export function resetLocalSession() {
   state.zone = null;
   state.paymentMode = "prepaid";
   state.cart = [];
+  state.orderRequest = null;
   state.pendingOrder = null;
   state.statusNode = null;
   state.billNode = null;
@@ -68,6 +71,7 @@ export function loadSession() {
     state.tableNumber = data.tableNumber || null;
     state.orderType = data.orderType || null;
     state.customerName = data.customerName || null;
+    state.orderRequest = data.orderRequest || null;
     state.zone = data.zone || null;
     // Accept both keys so sessions saved by the current bundle and older
     // bundles restore correctly. The server remains authoritative on a fresh

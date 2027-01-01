@@ -47,7 +47,7 @@ router = APIRouter(prefix="/manager", tags=["manager"])
 @router.get("/setup-data")
 async def admin_setup_data(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Return UPI, payment mode, tables and menu in one response.
@@ -166,7 +166,7 @@ async def manager_orders(
     status: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """All orders for an outlet (newest first) with items, instructions,
@@ -186,7 +186,7 @@ async def manager_orders(
 @router.post("/session/settle")
 async def settle_manager_session(
     body: ManagerSessionSettleRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Mark every non-cancelled order in one staff-visible session paid.
@@ -200,12 +200,14 @@ async def settle_manager_session(
     if session_row is None or session_row["restaurant_id"] != rest["id"]:
         raise HTTPException(status_code=404, detail="Session not found.")
 
+    # No order can be added to this table until the settlement commits.
+    await repo.lock_table(db, rest["id"], session_row["table_number"])
     due = [
         o["id"] for o in await repo.list_session_orders(db, body.session_id)
         if o.get("status") != "cancelled" and o.get("payment_status") != "verified"
     ]
     settled = await invoicing.settle_orders(db, rest["id"], due, body.payment_method, _principal)
-    await repo.mark_session_paid(db, body.session_id)
+    await repo.mark_session_paid(db, body.session_id, due)
     changed = len(due)
     closed = await repo.session_orders_all_served_and_paid(db, body.session_id)
     if closed:
@@ -226,7 +228,7 @@ async def manager_orders_csv(
     status: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Export the (filtered) order list as CSV, one row per line item so
@@ -299,7 +301,7 @@ async def manager_orders_csv(
 @router.get("/rooms/checkout-alerts")
 async def manager_room_checkout_alerts(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Open bookings whose checkout time has passed, with food balances."""
@@ -314,7 +316,7 @@ async def manager_room_checkout_alerts(
 @router.get("/payment-config", response_model=UpiInfo)
 async def manager_payment_config(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Return the UPI payee stored on the restaurant row for receipts."""
@@ -334,7 +336,7 @@ async def manager_payment_config(
 @router.get("/receipt-profile", response_model=ReceiptProfile)
 async def get_receipt_profile(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Return the outlet's printed-receipt header fields (shared across
@@ -347,7 +349,7 @@ async def get_receipt_profile(
 @router.post("/receipt-profile", response_model=ReceiptProfile)
 async def save_receipt_profile(
     body: ReceiptProfileUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Persist the receipt header fields for an outlet."""
@@ -368,7 +370,7 @@ async def manager_security(
     restaurant: str = "demo",
     within_minutes: int = 60,
     limit: int = 50,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Recent security events + a poll-able anomaly signal for this outlet.
@@ -406,7 +408,7 @@ async def manager_security(
 @router.get("/tables", response_model=List[TableZone])
 async def manager_tables(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     rest = await _resolve_restaurant(db, restaurant, _principal)
@@ -420,7 +422,7 @@ async def manager_tables(
 @router.post("/tables", response_model=TableZone)
 async def manager_upsert_table(
     body: TableUpsertRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     rest = await _resolve_restaurant(db, body.restaurant, _principal)
@@ -448,7 +450,7 @@ def _item_fields(body: MenuItemUpsert) -> Dict[str, Any]:
 async def manager_create_item(
     body: MenuItemUpsert,
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Add one dish (with its department) without re-uploading the menu."""
@@ -467,7 +469,7 @@ async def manager_update_item(
     item_id: int,
     body: MenuItemUpsert,
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Edit a dish's name, category, department, description and base price."""
@@ -488,7 +490,7 @@ async def manager_set_availability(
     item_id: int,
     body: MenuAvailabilityUpdate,
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Live-toggle a dish's sold-out state without re-uploading the menu."""
@@ -510,7 +512,7 @@ async def manager_set_availability(
 @router.get("/refund-policy", response_model=RefundPolicy)
 async def get_refund_policy_endpoint(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Return the restaurant's configured refund policy."""
@@ -522,7 +524,7 @@ async def get_refund_policy_endpoint(
 @router.post("/refund-policy", response_model=RefundPolicy)
 async def set_refund_policy_endpoint(
     body: RefundPolicyUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Upsert the restaurant's refund policy (applies to item cancellations)."""

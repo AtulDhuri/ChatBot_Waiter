@@ -15,6 +15,7 @@
       <div class="spacer"></div>
       <a id="availLink" href="availability.html" style="color:#8fd1ff;text-decoration:none">🍽️ Dish availability</a>
       <button id="receiptSettingsBtn" class="ghost">🧾 Receipt settings</button>
+      <button id="printerSettingsBtn" class="ghost">🖨 Printer settings</button>
       <a class="ghost" href="/modules.html" style="color:#8fd1ff;text-decoration:none">🧩 Modules</a>
       <a class="ghost" data-module-ui="rooms" href="/rooms.html" style="color:#8fd1ff;text-decoration:none">🛏 Rooms</a>
       <button id="tokenBtn" class="ghost">🔑 Token</button>
@@ -70,6 +71,34 @@
       </div>
     </div>
 
+    <div id="printerModalBg" class="modal-bg">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="printerModalTitle">
+        <h2 id="printerModalTitle">Thermal printer</h2>
+        <p class="sub">Receipts print directly to this printer from every screen. Saved per restaurant.</p>
+        <label>Connection<select id="prConnection">
+          <option value="network">Network (LAN / Wi-Fi)</option>
+          <option value="windows">Installed on the server PC (USB / Bluetooth)</option>
+        </select></label>
+        <label data-conn="network">Printer IP address<input id="prHost" type="text" placeholder="192.168.1.50" /></label>
+        <label data-conn="network">Port<input id="prPort" type="number" min="9100" max="9109" /></label>
+        <label data-conn="windows">Printer<select id="prName"></select></label>
+        <label>Paper width<select id="prWidth">
+          <option value="80">80 mm</option>
+          <option value="58">58 mm</option>
+        </select></label>
+        <label>Copies<input id="prCopies" type="number" min="1" max="5" /></label>
+        <label><input id="prCut" type="checkbox" /> Cut paper after each receipt</label>
+        <label><input id="prQr" type="checkbox" /> Print UPI QR on unpaid bills</label>
+        <p id="prMsg" class="sub" role="status"></p>
+        <div class="actions">
+          <button id="prCancel" class="ghost" type="button">Cancel</button>
+          <button id="prPreview" class="ghost" type="button">Preview</button>
+          <button id="prTest" class="ghost" type="button">Test print</button>
+          <button id="prSave" class="primary" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+
     <div id="settleModalBg" class="modal-bg" role="presentation">
       <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="settleModalTitle">
         <h2 id="settleModalTitle">Mark bill as paid?</h2>
@@ -85,9 +114,10 @@
 
     <script src="/js/dist/dialog.js"></script>
     <script src="/js/dist/sfetch.js"></script>
+<script src="/js/dist/thermal.js?v=2"></script>
     <script src="/js/dist/notify.js?v=2"></script>
     <script src="/js/dist/realtime.js"></script>
     <script src="/qrcode.min.js"></script>
-    <script src="/js/dist/manager.js?v=5"></script>
+    <script src="/js/dist/manager.js?v=7"></script>
   </body>
 </html>

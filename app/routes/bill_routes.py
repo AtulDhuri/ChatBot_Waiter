@@ -15,7 +15,7 @@ router = APIRouter(prefix="/bill", tags=["bill"])
 
 @router.post("")
 async def bill(
-    body: BillRequest, request: Request, db: AsyncSession = Depends(get_db)
+    body: BillRequest, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
     row = await resolve_session(body.session_id, db, request)
 

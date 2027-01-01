@@ -33,7 +33,7 @@ from app.schemas import (
     OrderParseResponse,
     OrderPlaced,
 )
-from app.services import billing, llm, tax_profile
+from app.services import billing, idempotency, llm, tax_profile
 from app.services import sessions as sess
 from app.services.payment_modes import is_postpaid
 
@@ -44,7 +44,7 @@ router = APIRouter(tags=["customer-orders"])
 async def parse_order(
     body: OrderParseRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Interpret a free-text message into cart lines (gated LLM fallback)."""
     row = await resolve_session(body.session_id, db, request)
@@ -78,10 +78,25 @@ async def parse_order(
 
 @router.post("/order", response_model=OrderPlaced)
 async def place_order(
-    body: OrderCreate, request: Request, db: AsyncSession = Depends(get_db)
+    body: OrderCreate, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
     """Snapshot the cart into a permanent order and queue it for the kitchen."""
+    # Wait for any payment on this table first, then validate the session: a
+    # settlement that just closed it makes this request start a new one.
+    inner = sess.verify(body.session_id)
+    known = await repo.get_session_row(db, inner) if inner else None
+    if known:
+        await repo.lock_table(db, known["restaurant_id"], known["table_number"])
     row = await resolve_session(body.session_id, db, request)
+    request_key = None
+    if body.request_id:
+        # Scoped to the device so a retry after a new session still matches.
+        request_key = f"c:{row.get('device_id') or row['id']}:{body.request_id}"
+        previous = await idempotency.claim(
+            db, row["restaurant_id"], request_key,
+            body.model_dump(include={"cart", "order_type"}))
+        if previous:
+            return OrderPlaced(**previous)
 
     cart, _dropped = await resolve_cart(db, row, body.cart)
     if not cart:
@@ -132,7 +147,7 @@ async def place_order(
         for it in (order.get("order_items") or [])
     ]
 
-    return OrderPlaced(
+    placed = OrderPlaced(
         id=order["id"],
         order_no=order["order_no"],
         order_type=order["order_type"],
@@ -144,13 +159,16 @@ async def place_order(
         items=bill["line_items"],
         order_items=order_items_payload,
     )
+    if request_key:
+        await idempotency.save(db, row["restaurant_id"], request_key, placed.model_dump())
+    return placed
 
 
 @router.get("/my-orders", response_model=MyOrdersResponse)
 async def my_orders(
     session_id: str,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Customer-facing: only orders placed in this session."""
     try:
@@ -218,7 +236,7 @@ async def customer_cancel_order_item(
     item_id: int,
     body: CustomerItemCancel,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Customer cancels their own item while it is pending or accepted."""
     row = await resolve_session(body.session_id, db, request)

@@ -138,7 +138,7 @@ async def _user_sections(db: AsyncSession, user_id: int) -> List[str]:
 
 @router.get("")
 async def list_staff(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -171,7 +171,7 @@ async def list_staff(
 
 @router.get("/sections")
 async def list_sections(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -183,7 +183,7 @@ async def list_sections(
 @router.post("")
 async def create_staff(
     body: StaffCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -244,7 +244,7 @@ async def create_staff(
 @router.get("/{user_id}/sections")
 async def get_user_sections(
     user_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -259,7 +259,7 @@ async def get_user_sections(
 async def set_user_sections(
     user_id: int,
     body: SectionsUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -283,7 +283,7 @@ async def set_user_sections(
 async def reset_password(
     user_id: int,
     body: PasswordChange,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -303,7 +303,7 @@ async def reset_password(
 async def change_status(
     user_id: int,
     body: StatusChange,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)
@@ -326,7 +326,7 @@ async def change_status(
 async def change_password(
     user_id: int,
     body: PasswordChange,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_staff_manager(principal)

@@ -39,7 +39,7 @@ async def get_menu(
     restaurant: Optional[str] = None,
     session_id: Optional[str] = None,
     request: Request = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     response_obj: Response = None,
 ):
     rest = None

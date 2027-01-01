@@ -24,6 +24,8 @@ logger = logging.getLogger("waiter.security")
 # ---------------------------------------------------------------------------
 
 async def get_db() -> AsyncSession:
+    # Always use Depends(get_db, scope="function"): it commits before the reply
+    # is sent, so a failed save is reported and the next request sees the data.
     async for s in get_session():
         yield s
 
@@ -99,7 +101,7 @@ _AUTH_QUERY = text("""
 
 async def require_staff(
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Dict[str, Any]:
     """Authenticate staff and enforce the tenant's subscription (402 if blocked)."""
     return await _authenticate_staff(request, db, enforce_subscription=True)
@@ -107,7 +109,7 @@ async def require_staff(
 
 async def require_staff_allow_expired(
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Dict[str, Any]:
     """Like ``require_staff`` but lets an expired tenant through.
 

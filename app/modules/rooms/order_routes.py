@@ -20,7 +20,8 @@ from app.modules.rooms import folio
 from app.modules.rooms import repository as rooms_repo
 from app.routes import invoice_routes
 from app.routes.deps import get_db, require_staff
-from app.services import billing, entitlements, invoice_render, invoicing, payments, tax_profile
+from app.services import (billing, entitlements, idempotency, invoice_render, invoicing,
+                          payments, receipt_printing, tax_profile)
 from app.services.auth import audit
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -58,6 +59,9 @@ class OrderItemIn(BaseModel):
 
 class RoomOrderIn(BaseModel):
     room_number: str = Field(default="", max_length=32)
+    # Client-generated ID; resending the same ID returns the first order.
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=64,
+                                      pattern="^[A-Za-z0-9_-]+$")
     items: List[OrderItemIn] = Field(min_length=1)
 
 
@@ -90,7 +94,15 @@ def _clean_text(value: Optional[str], limit: int = 500) -> Optional[str]:
     return value or None
 
 
-async def _booking_or_404(db: AsyncSession, restaurant_id: int, booking_no: str) -> Dict[str, Any]:
+async def _booking_or_404(
+    db: AsyncSession, restaurant_id: int, booking_no: str, *, lock: bool = False
+) -> Dict[str, Any]:
+    if lock:
+        # Held until commit; the read below then sees the latest state.
+        await db.execute(text(
+            "SELECT id FROM room_bookings "
+            "WHERE restaurant_id = :rid AND lower(booking_no) = lower(:no) FOR UPDATE"
+        ), {"rid": restaurant_id, "no": booking_no})
     booking = await rooms_repo.get_booking(db, restaurant_id, booking_no)
     if booking is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
@@ -99,7 +111,7 @@ async def _booking_or_404(db: AsyncSession, restaurant_id: int, booking_no: str)
 
 @router.get("/bootstrap")
 async def rooms_bootstrap(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
@@ -124,7 +136,7 @@ async def rooms_bootstrap(
 
 @router.get("/bookings")
 async def list_bookings(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
@@ -135,7 +147,7 @@ async def list_bookings(
 @router.post("/bookings", status_code=201)
 async def create_booking(
     body: BookingCreate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_room_manager(principal)
@@ -170,7 +182,7 @@ async def create_booking(
 @router.get("/bookings/{booking_no}")
 async def booking_detail(
     booking_no: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
@@ -188,12 +200,12 @@ async def booking_detail(
 async def update_booking(
     booking_no: str,
     body: BookingUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_room_manager(principal)
     rid = int(principal["outletId"])
-    booking = await _booking_or_404(db, rid, booking_no)
+    booking = await _booking_or_404(db, rid, booking_no, lock=True)
     if body.status in {"CLOSED", "CANCELLED"} and body.status != booking["status"]:
         totals = await rooms_repo.booking_totals(db, int(booking["id"]))
         if totals["amount_due"] > 0:
@@ -238,12 +250,19 @@ async def update_booking(
 async def create_room_order(
     booking_no: str,
     body: RoomOrderIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
     rid = int(principal["outletId"])
-    booking = await _booking_or_404(db, rid, booking_no)
+    booking = await _booking_or_404(db, rid, booking_no, lock=True)
+    request_key = None
+    if body.request_id:
+        request_key = f"r:{booking['id']}:{body.request_id}"
+        previous = await idempotency.claim(
+            db, rid, request_key, body.model_dump(include={"room_number", "items"}))
+        if previous:
+            return previous
     if booking["status"] != "OPEN":
         raise HTTPException(status_code=409, detail="Booking is not open.")
     if booking.get("checkout_overdue"):
@@ -298,7 +317,7 @@ async def create_room_order(
     await audit(db, "ROOM_ORDER_CREATED", user_id=principal["userId"],
                 tenant_id=principal["tenantId"],
                 detail={"booking_no": booking_no, "room": room, "order_id": order["id"]})
-    return {
+    response = {
         "id": order["id"],
         "order_no": order["order_no"],
         "booking_id": booking["id"],
@@ -306,12 +325,15 @@ async def create_room_order(
         "room": room,
         "total": bill["total"],
     }
+    if request_key:
+        await idempotency.save(db, rid, request_key, response)
+    return response
 
 
 @router.get("/bookings/{booking_no}/bill")
 async def booking_bill(
     booking_no: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
@@ -328,7 +350,7 @@ async def booking_bill(
 @router.get("/bookings/{booking_no}/folio")
 async def booking_folio(
     booking_no: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """The whole stay as one bill: items by date, tax once at the end."""
@@ -341,7 +363,7 @@ async def booking_folio(
 async def mark_booking_paid(
     booking_no: str,
     body: RoomPayment,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)
@@ -376,12 +398,12 @@ async def mark_booking_paid(
 async def close_booking(
     booking_no: str,
     body: CloseBooking,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_room_manager(principal)
     rid = int(principal["outletId"])
-    booking = await _booking_or_404(db, rid, booking_no)
+    booking = await _booking_or_404(db, rid, booking_no, lock=True)
     totals = await rooms_repo.booking_totals(db, int(booking["id"]))
     if totals["amount_due"] > 0 and not body.force:
         raise HTTPException(
@@ -396,10 +418,24 @@ async def close_booking(
     return {"ok": True}
 
 
+@router.post("/bookings/{booking_no}/print")
+async def print_room_receipt(
+    booking_no: str,
+    preview: bool = False,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    principal: Dict[str, Any] = Depends(require_staff),
+):
+    _require_rooms(principal)
+    rid = int(principal["outletId"])
+    booking = await _booking_or_404(db, rid, booking_no)
+    bill = await folio.build(db, rid, booking)
+    return await receipt_printing.print_folio(db, rid, bill, principal.get("userId"), preview)
+
+
 @router.get("/bookings/{booking_no}/receipt", response_class=HTMLResponse)
 async def room_receipt(
     booking_no: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_rooms(principal)

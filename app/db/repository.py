@@ -1967,28 +1967,43 @@ ACTIVE_ORDER_STATUSES = ("new", "accepted", "preparing", "ready", "partially_ser
 ALL_ORDER_STATUSES = ("new", "accepted", "preparing", "ready", "partially_served", "served", "cancelled")
 
 
+async def lock_table(session: AsyncSession, restaurant_id: int, table_number: str) -> None:
+    """Serialise ordering and payment on one table until the transaction ends.
+    Take it before any other write in the transaction, so that the paths that
+    use it cannot deadlock each other.
+    """
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"table:{restaurant_id}:{table_number}"},
+    )
 async def _next_order_no(session: AsyncSession, restaurant_id: int) -> str:
     """Short per-outlet daily sequence like 'A17'.
 
-    Counts today's orders for the outlet and increments. The letter prefix is
-    derived from the day so numbers reset and stay short each day.
+    The counter row stays locked until the order commits, so simultaneous
+    orders get distinct numbers. The day is the local business day. The first
+    use on a day starts after any orders already placed that day.
     """
     row = (
         await session.execute(
             text(
-                "SELECT count(*) FROM orders "
-                "WHERE restaurant_id = :rid "
-                "AND created_at::date = (now() AT TIME ZONE 'utc')::date"
+                """
+                INSERT INTO order_counters (restaurant_id, day, last_no)
+                SELECT :rid, t.day, 1 + (
+                    SELECT count(*) FROM orders o
+                    WHERE o.restaurant_id = :rid
+                      AND o.created_at >= t.day::timestamp AT TIME ZONE :tz)
+                FROM (SELECT (now() AT TIME ZONE :tz)::date AS day) t
+                ON CONFLICT (restaurant_id, day)
+                    DO UPDATE SET last_no = order_counters.last_no + 1
+                RETURNING day, last_no
+                """
             ),
-            {"rid": restaurant_id},
+            {"rid": restaurant_id, "tz": settings.room_bill_timezone},
         )
     ).first()
-    seq = (row[0] if row else 0) + 1
     # Day-of-year modulo 26 gives a rotating letter prefix (cosmetic).
-    import datetime as _dt
-
-    letter = chr(ord("A") + (_dt.datetime.utcnow().timetuple().tm_yday % 26))
-    return f"{letter}{seq}"
+    letter = chr(ord("A") + (row[0].timetuple().tm_yday % 26))
+    return f"{letter}{row[1]}"
 
 
 async def create_order(
@@ -2328,16 +2343,20 @@ async def session_orders_all_served_and_paid(
 
 
 async def mark_session_paid(
-    session: AsyncSession, session_id: str
+    session: AsyncSession, session_id: str, order_ids: List[int]
 ) -> int:
-    """Mark all non-cancelled orders in a postpaid session paid."""
+    """Mark the given non-cancelled orders of a postpaid session paid.
+
+    ``order_ids`` must be the orders that were just billed. An order placed
+    while settlement is running is not in the list and stays unpaid.
+    """
     result = await session.execute(
         text(
             "UPDATE orders SET payment_status = 'verified', updated_at = now() "
-            "WHERE session_id = :sid AND status <> 'cancelled' "
+            "WHERE session_id = :sid AND id = ANY(:ids) AND status <> 'cancelled' "
             "AND payment_status <> 'verified'"
         ),
-        {"sid": session_id},
+        {"sid": session_id, "ids": order_ids},
     )
     return result.rowcount or 0
 

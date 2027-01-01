@@ -19,7 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import repository as repo
 from app.routes.deps import get_db, require_staff
-from app.services import ca_reports, invoice_render, invoicing, spreadsheet, tax_profile as tp
+from app.services import (ca_reports, invoice_render, invoicing, receipt_printing, spreadsheet,
+                          tax_profile as tp, thermal_printer)
 from app.services.auth import audit
 
 router = APIRouter(prefix="/invoicing", tags=["invoicing"])
@@ -58,7 +59,7 @@ async def _enabled_profile(db: AsyncSession, principal: Dict[str, Any]) -> tp.Ta
 # ---- Configuration ---------------------------------------------------------
 
 @router.get("/config")
-async def get_settings(db: AsyncSession = Depends(get_db),
+async def get_settings(db: AsyncSession = Depends(get_db, scope="function"),
                        principal: Dict[str, Any] = Depends(manager_principal)):
     profile = await tp.load(db, _rid(principal))
     sequences = (await db.execute(text(
@@ -71,7 +72,7 @@ async def get_settings(db: AsyncSession = Depends(get_db),
 
 
 @router.put("/config")
-async def save_settings(body: tp.TaxProfile, db: AsyncSession = Depends(get_db),
+async def save_settings(body: tp.TaxProfile, db: AsyncSession = Depends(get_db, scope="function"),
                         principal: Dict[str, Any] = Depends(admin_principal)):
     previous = await tp.load(db, _rid(principal))
     await tp.save(db, _rid(principal), body, principal.get("userId"))
@@ -89,7 +90,7 @@ class SequenceIn(BaseModel):
 
 
 @router.post("/config/sequence")
-async def set_sequence(body: SequenceIn, db: AsyncSession = Depends(get_db),
+async def set_sequence(body: SequenceIn, db: AsyncSession = Depends(get_db, scope="function"),
                        principal: Dict[str, Any] = Depends(admin_principal)):
     preview = await invoicing.set_next_number(
         db, _rid(principal), await _profile(db, principal),
@@ -100,7 +101,7 @@ async def set_sequence(body: SequenceIn, db: AsyncSession = Depends(get_db),
 # ---- Orders awaiting an invoice and provisional bills ----------------------
 
 @router.get("/unbilled")
-async def unbilled(db: AsyncSession = Depends(get_db),
+async def unbilled(db: AsyncSession = Depends(get_db, scope="function"),
                    principal: Dict[str, Any] = Depends(manager_principal)):
     rows = (await db.execute(text("""
         SELECT o.id, o.order_no, o.order_type, o.table_number, o.room_number, o.customer_name,
@@ -118,7 +119,7 @@ class DraftIn(BaseModel):
 
 
 @router.post("/draft")
-async def draft_bill(body: DraftIn, db: AsyncSession = Depends(get_db),
+async def draft_bill(body: DraftIn, db: AsyncSession = Depends(get_db, scope="function"),
                      principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.draft(db, _rid(principal), await _enabled_profile(db, principal),
                                  body.order_ids)
@@ -147,7 +148,7 @@ class InvoiceIn(DraftIn):
 
 
 @router.post("/invoices", status_code=201)
-async def create_invoice(body: InvoiceIn, db: AsyncSession = Depends(get_db),
+async def create_invoice(body: InvoiceIn, db: AsyncSession = Depends(get_db, scope="function"),
                          principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.finalize(
         db, _rid(principal), await _enabled_profile(db, principal), body.order_ids,
@@ -157,7 +158,7 @@ async def create_invoice(body: InvoiceIn, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/invoices")
-async def search_invoices(q: str = "", db: AsyncSession = Depends(get_db),
+async def search_invoices(q: str = "", db: AsyncSession = Depends(get_db, scope="function"),
                           principal: Dict[str, Any] = Depends(manager_principal)):
     where, params = "", {}
     if q.strip():
@@ -170,7 +171,7 @@ async def search_invoices(q: str = "", db: AsyncSession = Depends(get_db),
 
 
 @router.get("/invoices/{invoice_id}")
-async def get_invoice(invoice_id: int, db: AsyncSession = Depends(get_db),
+async def get_invoice(invoice_id: int, db: AsyncSession = Depends(get_db, scope="function"),
                       principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.invoice_detail(db, _rid(principal), invoice_id)
 
@@ -181,7 +182,7 @@ async def _upi(db: AsyncSession, restaurant_id: int) -> Dict[str, str]:
 
 
 @router.get("/invoices/{invoice_id}/receipt", response_class=HTMLResponse)
-async def invoice_receipt(invoice_id: int, autoprint: bool = True, db: AsyncSession = Depends(get_db),
+async def invoice_receipt(invoice_id: int, autoprint: bool = True, db: AsyncSession = Depends(get_db, scope="function"),
                           principal: Dict[str, Any] = Depends(manager_principal)):
     inv = await invoicing.invoice_detail(db, _rid(principal), invoice_id)
     body = invoice_render.invoice_body(inv, await _upi(db, _rid(principal)))
@@ -220,7 +221,7 @@ async def render_order_receipts(db: AsyncSession, restaurant_id: int, order_ids:
 
 
 @router.get("/receipt", response_class=HTMLResponse)
-async def receipt_for_orders(order_ids: str, db: AsyncSession = Depends(get_db),
+async def receipt_for_orders(order_ids: str, db: AsyncSession = Depends(get_db, scope="function"),
                              principal: Dict[str, Any] = Depends(manager_principal)):
     try:
         ids = sorted({int(v) for v in order_ids.split(",") if v})[:200]
@@ -237,6 +238,60 @@ async def receipt_for_orders(order_ids: str, db: AsyncSession = Depends(get_db),
     return HTMLResponse(html)
 
 
+# ---- Thermal printer -------------------------------------------------------
+
+@router.get("/printer")
+async def get_printer(db: AsyncSession = Depends(get_db, scope="function"),
+                      principal: Dict[str, Any] = Depends(manager_principal)):
+    try:
+        installed = thermal_printer.windows_printers()
+    except thermal_printer.PrinterError:
+        installed = []
+    return {"settings": await receipt_printing.load_settings(db, _rid(principal)),
+            "windows_printers": installed}
+
+
+@router.put("/printer")
+async def save_printer(body: thermal_printer.PrinterSettings, db: AsyncSession = Depends(get_db, scope="function"),
+                       principal: Dict[str, Any] = Depends(manager_principal)):
+    await receipt_printing.save_settings(db, _rid(principal), body, principal.get("userId"))
+    await audit(db, "PRINTER_SETTINGS_CHANGED", user_id=principal.get("userId"),
+                tenant_id=principal.get("tenantId"), detail=body.model_dump(mode="json"))
+    return body
+
+
+@router.post("/printer/test")
+async def test_printer(body: thermal_printer.PrinterSettings, db: AsyncSession = Depends(get_db, scope="function"),
+                       principal: Dict[str, Any] = Depends(manager_principal)):
+    return await receipt_printing.print_test(db, _rid(principal), body)
+
+
+@router.get("/printer/preview")
+async def preview_layout(paper_width: Literal["58", "80"] = "80", db: AsyncSession = Depends(get_db, scope="function"),
+                         principal: Dict[str, Any] = Depends(manager_principal)):
+    value = thermal_printer.PrinterSettings.model_construct(paper_width=int(paper_width))
+    return await receipt_printing.print_test(db, _rid(principal), value, preview=True)
+
+
+@router.post("/print")
+async def print_orders(body: DraftIn, preview: bool = False, db: AsyncSession = Depends(get_db, scope="function"),
+                       principal: Dict[str, Any] = Depends(manager_principal)):
+    ids = sorted(set(body.order_ids))
+    owned = (await db.execute(text(
+        "SELECT count(*) FROM orders WHERE restaurant_id = :rid AND id = ANY(:ids)"
+    ), {"rid": _rid(principal), "ids": ids})).scalar()
+    if owned != len(ids):
+        raise HTTPException(404, "Order not found.")
+    return await receipt_printing.print_orders(
+        db, _rid(principal), ids, principal.get("userId"), preview)
+
+
+@router.post("/invoices/{invoice_id}/print")
+async def print_invoice(invoice_id: int, preview: bool = False, db: AsyncSession = Depends(get_db, scope="function"),
+                        principal: Dict[str, Any] = Depends(manager_principal)):
+    return await receipt_printing.print_invoice(db, _rid(principal), invoice_id, preview)
+
+
 class EntryIn(PaymentIn):
     idempotency_key: str = Field(min_length=8, max_length=80)
 
@@ -250,7 +305,7 @@ class ReasonIn(BaseModel):
 
 
 @router.post("/invoices/{invoice_id}/payments")
-async def add_payment(invoice_id: int, body: EntryIn, db: AsyncSession = Depends(get_db),
+async def add_payment(invoice_id: int, body: EntryIn, db: AsyncSession = Depends(get_db, scope="function"),
                       principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.record_payment(
         db, _rid(principal), await _profile(db, principal), invoice_id, amount=body.amount,
@@ -259,7 +314,7 @@ async def add_payment(invoice_id: int, body: EntryIn, db: AsyncSession = Depends
 
 
 @router.post("/invoices/{invoice_id}/refunds")
-async def add_refund(invoice_id: int, body: RefundIn, db: AsyncSession = Depends(get_db),
+async def add_refund(invoice_id: int, body: RefundIn, db: AsyncSession = Depends(get_db, scope="function"),
                      principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.record_payment(
         db, _rid(principal), await _profile(db, principal), invoice_id, kind="refund",
@@ -269,7 +324,7 @@ async def add_refund(invoice_id: int, body: RefundIn, db: AsyncSession = Depends
 
 @router.post("/invoices/{invoice_id}/payments/{payment_id}/reverse")
 async def reverse_payment(invoice_id: int, payment_id: int, body: ReasonIn,
-                          db: AsyncSession = Depends(get_db),
+                          db: AsyncSession = Depends(get_db, scope="function"),
                           principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.record_payment(
         db, _rid(principal), await _profile(db, principal), invoice_id, kind="reversal",
@@ -278,7 +333,7 @@ async def reverse_payment(invoice_id: int, payment_id: int, body: ReasonIn,
 
 
 @router.post("/invoices/{invoice_id}/cancel")
-async def cancel(invoice_id: int, body: ReasonIn, db: AsyncSession = Depends(get_db),
+async def cancel(invoice_id: int, body: ReasonIn, db: AsyncSession = Depends(get_db, scope="function"),
                  principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.cancel_invoice(
         db, _rid(principal), await _profile(db, principal), invoice_id, body.reason, principal)
@@ -290,7 +345,7 @@ class CreditNoteIn(ReasonIn):
 
 
 @router.post("/invoices/{invoice_id}/credit-notes", status_code=201)
-async def credit_note(invoice_id: int, body: CreditNoteIn, db: AsyncSession = Depends(get_db),
+async def credit_note(invoice_id: int, body: CreditNoteIn, db: AsyncSession = Depends(get_db, scope="function"),
                       principal: Dict[str, Any] = Depends(manager_principal)):
     return await invoicing.create_credit_note(
         db, _rid(principal), await _profile(db, principal), invoice_id, reason=body.reason,
@@ -307,7 +362,7 @@ async def ca_report(
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
     format: Literal["json", "xlsx", "csv"] = "json",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(manager_principal),
 ):
     profile = await _profile(db, principal)

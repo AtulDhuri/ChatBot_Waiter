@@ -360,14 +360,33 @@ export function parseOrderServer(text) {
   });
 }
 
+// The same cart keeps its ID until the server confirms it, so a repeated send
+// (double tap, lost reply, reload) returns the first order.
+function orderRequestId(sig) {
+  if (!state.orderRequest || state.orderRequest.sig !== sig) {
+    state.orderRequest = {
+      sig: sig,
+      id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12),
+    };
+    saveSession();
+  }
+  return state.orderRequest.id;
+}
 export function fetchPlaceOrder(orderType) {
+  var type = orderType || "dine_in";
+  var requestId = orderRequestId(type + JSON.stringify(state.cart));
   return postJson("/order", function () {
     return {
       session_id: state.token,
       cart: state.cart,
-      order_type: orderType || "dine_in",
+      order_type: type,
       payment_status: "paid_unverified",
+      request_id: requestId,
     };
+  }).then(function (order) {
+    state.orderRequest = null;
+    saveSession();
+    return order;
   });
 }
 

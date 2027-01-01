@@ -26,7 +26,7 @@ staff_router = APIRouter(prefix="/pay", tags=["staff-pay"])
 
 
 @staff_router.get("/upi", response_model=UpiInfo)
-async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db), response: Response = None):
+async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None):
     """Return the UPI payee configured for a restaurant (admin convenience)."""
     rest = await repo.get_restaurant_by_slug(db, restaurant)
     vpa, name = await payments.outlet_upi(db, rest)
@@ -44,7 +44,7 @@ async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db), 
 @staff_router.post("/upi", response_model=UpiInfo)
 async def set_upi(
     body: UpiUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Set/update a restaurant's UPI payee without re-uploading the menu."""
@@ -67,7 +67,7 @@ async def set_upi(
 
 @staff_router.get("/mode", response_model=PaymentModeInfo)
 async def get_payment_mode(
-    restaurant: str = "demo", db: AsyncSession = Depends(get_db), response: Response = None
+    restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None
 ):
     rest = await repo.get_restaurant_by_slug(db, restaurant)
     mode = (rest or {}).get("payment_mode") or "prepaid"
@@ -79,7 +79,7 @@ async def get_payment_mode(
 @staff_router.post("/mode", response_model=PaymentModeInfo)
 async def set_payment_mode(
     body: PaymentModeUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     existing = await repo.get_restaurant_by_slug(db, body.restaurant)
@@ -93,7 +93,7 @@ async def set_payment_mode(
 
 @customer_router.post("", response_model=PayResponse)
 async def pay(
-    body: PayRequest, request: Request, db: AsyncSession = Depends(get_db)
+    body: PayRequest, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
     row = await resolve_session(body.session_id, db, request)
 

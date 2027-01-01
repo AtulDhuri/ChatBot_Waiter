@@ -82,7 +82,7 @@ async def _cancel_order(
 @router.get("/manager/orders/{order_id}", response_model=OrderWithItems)
 async def manager_order_detail(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Manager-owned order detail; no dependency on the Kitchen API."""
@@ -96,7 +96,7 @@ async def manager_order_detail(
 async def manager_update_payment(
     order_id: int,
     body: OrderStatusUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Verify or unverify an order's payment."""
@@ -106,7 +106,7 @@ async def manager_update_payment(
 @router.post("/manager/orders/{order_id}/cancel", response_model=OrderWithItems)
 async def manager_cancel_order(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Cancel every active item in an order from the Manager module."""
@@ -119,7 +119,7 @@ async def manager_cancel_order(
 async def update_order(
     order_id: int,
     body: OrderStatusUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Legacy payment-status update. Order status is derived from its items."""

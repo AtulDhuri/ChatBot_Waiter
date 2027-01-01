@@ -33,7 +33,7 @@ async def report(
     restaurant: str = "demo",
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     _, data = await _gather(db, restaurant, date_from, date_to, _principal)
@@ -51,7 +51,7 @@ async def report_csv(
     restaurant: str = "demo",
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     _, data = await _gather(db, restaurant, date_from, date_to, _principal)
@@ -89,7 +89,7 @@ async def analytics_dashboard(
     restaurant: str = "demo",
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Merchant analytics payload for the DineOS dashboard."""
@@ -108,7 +108,7 @@ async def analytics_dashboard(
 
 @router.get("/outlets")
 async def report_outlets(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """List outlets available to the staff dashboard."""

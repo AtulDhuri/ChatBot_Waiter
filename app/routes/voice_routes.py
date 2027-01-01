@@ -94,7 +94,7 @@ async def transcribe_voice(
     request: Request,
     department: Optional[str] = None,
     principal: Dict[str, Any] = Depends(require_staff),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     t_start = time.perf_counter()
 
@@ -178,7 +178,7 @@ class InterpretIn(BaseModel):
 async def interpret_voice_text(
     body: InterpretIn,
     principal: Dict[str, Any] = Depends(require_staff),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Interpret already-transcribed text (no audio). Read-only, never executes."""
     t_start = time.perf_counter()
@@ -214,7 +214,7 @@ class ExecuteIn(BaseModel):
 async def execute_voice_command(
     body: ExecuteIn,
     principal: Dict[str, Any] = Depends(require_staff),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Apply a confirmed voice command to KOT lines (Phase 3).
 

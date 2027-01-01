@@ -141,8 +141,8 @@
     }
     api('/invoices', 'POST', body).then(function (inv) {
       say('Issued ' + inv.invoice_number);
-      $('draft').innerHTML = '<p><a href="/invoicing/invoices/' + inv.id +
-        '/receipt" target="_blank" rel="noopener">Print ' + esc(inv.invoice_number) + '</a></p>';
+      $('draft').innerHTML = '<p><button type="button" data-print="' + inv.id + '">Print ' +
+        esc(inv.invoice_number) + '</button></p>';
       $('invoiceForm').reset();
       loadUnbilled();
     }).catch(fail);
@@ -186,7 +186,7 @@
         inv.credit_notes.map(function (c) {
           return '<p>Credit note ' + esc(c.credit_note_number) + ': ' + esc(c.total_amount) + ' (' + esc(c.reason) + ')</p>';
         }).join('') +
-        '<div class="bar"><a href="/invoicing/invoices/' + inv.id + '/receipt" target="_blank" rel="noopener">Print / reprint</a>' +
+        '<div class="bar"><button type="button" data-print="' + inv.id + '">Print / reprint</button>' +
         (live ? '<label>Amount <input id="actAmount" type="number" step="0.01" min="0.01" value="' + esc(inv.outstanding) + '"></label>' +
           '<label>Mode <select id="actMode">' + modeOptions() + '</select></label>' +
           '<label>Reference <input id="actRef" maxlength="80"></label>' +
@@ -223,6 +223,16 @@
       if (act !== 'payments' && !window.confirm('This cannot be undone. Continue?')) return;
     } else return;
     api(path, 'POST', body).then(function () { say('Saved.'); openInvoice(id); loadInvoices(); }).catch(fail);
+  });
+
+  ['draft', 'detail'].forEach(function (box) {
+    $(box).addEventListener('click', function (e) {
+      var id = e.target.getAttribute('data-print');
+      if (!id) return;
+      thermalPrint('/invoicing/invoices/' + id + '/print', null, function () {
+        window.open('/invoicing/invoices/' + id + '/receipt', '_blank');
+      });
+    });
   });
 
   // ── Tax settings ────────────────────────────────────────────────────────

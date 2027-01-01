@@ -167,6 +167,8 @@
     }).catch(showErr);
   }
 
+  // An unconfirmed order keeps its ID, so sending it again cannot duplicate it.
+  var unconfirmed = {};
   function sendOrder() {
     var items = Array.prototype.map.call(document.querySelectorAll('#orderRows .item'), function (row) {
       return {
@@ -176,11 +178,19 @@
       };
     });
     if (!items.length) return;
+    var body = { room_number: $('orderRoom').value.trim(), items: items };
+    var sig = state.selected + JSON.stringify(body);
+    unconfirmed[sig] = unconfirmed[sig] ||
+      Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    body.request_id = unconfirmed[sig];
     api('/rooms/bookings/' + encodeURIComponent(state.selected) + '/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ room_number: $('orderRoom').value.trim(), items: items }),
-    }).then(function () { return selectBooking(state.selected); }).catch(showErr);
+      body: JSON.stringify(body),
+    }).then(function () {
+      delete unconfirmed[sig];
+      return selectBooking(state.selected);
+    }).catch(showErr);
   }
 
   function askMode() {
@@ -228,7 +238,8 @@
     if (e.target.id === 'closeBooking') { closeBooking(); return; }
     if (e.target.getAttribute('data-day-paid')) { markDayPaid(e.target.getAttribute('data-day-paid')); return; }
     if (e.target.id === 'printBill') {
-      window.open('/rooms/bookings/' + encodeURIComponent(state.selected) + '/receipt', '_blank');
+      var booking = '/rooms/bookings/' + encodeURIComponent(state.selected);
+      thermalPrint(booking + '/print', null, function () { window.open(booking + '/receipt', '_blank'); });
     }
   });
 

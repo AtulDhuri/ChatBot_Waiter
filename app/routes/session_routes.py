@@ -17,7 +17,7 @@ router = APIRouter(prefix="/session", tags=["session"])
 async def create_session(
     body: SessionCreate,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     # Customer sessions may use an existing outlet slug, but they must never
     # provision a new tenant by calling this endpoint.
@@ -72,7 +72,7 @@ async def create_session(
 
 @router.get("/{token}", response_model=SessionInfo)
 async def get_session_info(
-    token: str, request: Request, db: AsyncSession = Depends(get_db)
+    token: str, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ):
     row = await resolve_session(token, db, request)
     rest = await repo.get_restaurant_by_id(db, row["restaurant_id"])

@@ -76,7 +76,7 @@ def _cookie(response: Response, token: str, cookie_name: str | None = None) -> N
     )
 
 @router.post("/register")
-async def register(body: RegisterIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def register(body: RegisterIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     existing = await repo.get_restaurant_by_slug(db, body.restaurant)
     if existing:
         raise HTTPException(status_code=409, detail="Restaurant slug is already in use.")
@@ -141,7 +141,7 @@ async def register(body: RegisterIn, request: Request, response: Response, db: A
             "redirect": ("/subscription.html?r=" if sub.blocked else "/admin.html?r=") + body.restaurant}
 
 @router.get("/check-slug")
-async def check_slug(slug: str, db: AsyncSession = Depends(get_db)):
+async def check_slug(slug: str, db: AsyncSession = Depends(get_db, scope="function")):
     """Availability check for merchant setup; the unique DB index remains authoritative."""
     normalized = slug.strip().lower()
     available = bool(normalized) and await repo.get_restaurant_by_slug(db, normalized) is None
@@ -152,7 +152,7 @@ async def login_page_alias():
     return RedirectResponse(url="/login.html")
 
 @router.post("/login")
-async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     await login_throttle.check(db, request, body.email)
     row = (await db.execute(text("SELECT id,email,password_hash,tenant_id,outlet_id,role,active,status FROM users WHERE lower(email)=:identifier OR lower(username)=:identifier"), {"identifier": body.email.strip().lower()})).mappings().first()
     if not row or not row["active"] or row.get("status", "ACTIVE") != "ACTIVE" or not verify_password(body.password, row["password_hash"]):
@@ -181,7 +181,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": landing}
 
 @router.post("/forgot-password", status_code=202)
-async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSession = Depends(get_db)):
+async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSession = Depends(get_db, scope="function")):
     """Start a reset without revealing whether an account exists.
 
     No email delivery is connected. The one-time token is returned only when
@@ -206,7 +206,7 @@ async def forgot_password(body: ForgotPasswordIn, request: Request, db: AsyncSes
     return response
 
 @router.post("/reset-password")
-async def reset_password(body: ResetPasswordIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def reset_password(body: ResetPasswordIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     token_hash = hashlib.sha256(body.token.encode()).hexdigest()
     row = (await db.execute(text("""SELECT pr.id,pr.user_id,u.tenant_id FROM password_reset_tokens pr
         JOIN users u ON u.id=pr.user_id
@@ -221,7 +221,7 @@ async def reset_password(body: ResetPasswordIn, request: Request, response: Resp
     return {"ok": True, "message": "Password reset successfully. Please sign in."}
 
 @router.post("/logout")
-async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     cookie_name = auth_cookie_name_for_request(request)
     token = token_from_request(request)
     if token:
@@ -235,7 +235,7 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     return {"ok": True}
 
 @router.get("/me")
-async def me(request: Request, db: AsyncSession = Depends(get_db)):
+async def me(request: Request, db: AsyncSession = Depends(get_db, scope="function")):
     token = token_from_request(request)
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required.")
@@ -260,7 +260,7 @@ async def me(request: Request, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/kitchen-login")
-async def kitchen_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def kitchen_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     await login_throttle.check(db, request, body.username)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(username)=:identifier OR lower(email)=:identifier"""), {"identifier": body.username.strip().lower()})).mappings().first()
@@ -277,7 +277,7 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
     return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen-kot.html?r=" + (tenant or {}).get("slug", "")}
 
 @router.post("/waiter-login")
-async def waiter_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def waiter_login(body: KitchenLoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     await login_throttle.check(db, request, body.username)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(username)=:identifier OR lower(email)=:identifier"""), {"identifier": body.username.strip().lower()})).mappings().first()
@@ -294,7 +294,7 @@ async def waiter_login(body: KitchenLoginIn, request: Request, response: Respons
     return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/waiter.html?r=" + (tenant or {}).get("slug", "")}
 
 @router.post("/manager-login")
-async def manager_login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+async def manager_login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db, scope="function")):
     await login_throttle.check(db, request, body.email)
     row = (await db.execute(text("""SELECT id,tenant_id,outlet_id,role,password_hash,status,active
         FROM users WHERE lower(email)=:email"""), {"email": body.email.lower()})).mappings().first()

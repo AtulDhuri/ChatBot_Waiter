@@ -42,7 +42,7 @@ router = APIRouter(tags=["kitchen-orders"])
 async def kitchen_orders(
     restaurant: str = "demo",
     active_only: bool = True,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Kitchen display feed: orders for an outlet (active by default)."""
@@ -62,7 +62,7 @@ async def kitchen_orders(
 @router.get("/order/{order_id}", response_model=OrderWithItems)
 async def get_order_detail(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Full order with per-item rows, history and cancellations (staff)."""
@@ -74,7 +74,7 @@ async def get_order_detail(
 @router.get("/order/{order_id}/items", response_model=List[Any])
 async def list_order_items(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """All line items for an order (staff)."""
@@ -89,7 +89,7 @@ async def set_item_status(
     item_id: int,
     body: ItemStatusUpdate,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Chef/manager moves a single item to a new status."""
@@ -129,7 +129,7 @@ async def cancel_order_item(
     item_id: int,
     body: ItemCancelRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Staff cancels a single item while it is pending or accepted."""
@@ -177,7 +177,7 @@ async def reduce_order_item_quantity(
     order_id: int,
     item_id: int,
     body: ItemQuantityRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Reduce an item's quantity. Reaching zero auto-cancels the item."""
@@ -210,7 +210,7 @@ async def reduce_order_item_quantity(
 async def item_history(
     order_id: int,
     item_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Full audit trail for one item."""
@@ -222,7 +222,7 @@ async def item_history(
 @router.get("/order/{order_id}/cancellations", response_model=List[Any])
 async def order_cancellations(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Cancellation and refund records for an order."""
@@ -234,7 +234,7 @@ async def order_cancellations(
 @router.post("/order/{order_id}/cancel", response_model=OrderWithItems)
 async def cancel_order_endpoint(
     order_id: int,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Cancel every non-terminal item in an order (kitchen or manager)."""
@@ -262,7 +262,7 @@ async def cancel_order_endpoint(
 @router.post("/close-table", response_model=CloseTableResponse)
 async def close_table(
     body: CloseTableRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Manual override: force-close all active dine-in orders for a table."""
@@ -277,7 +277,7 @@ async def close_table(
 
 @router.get("/kitchen/departments")
 async def kitchen_departments(
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Department names and icons for the picture KOT tiles."""
@@ -318,7 +318,7 @@ async def kitchen_departments(
 @router.get("/kitchen/items", response_model=List[Dict[str, Any]])
 async def kitchen_items(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """All active (prep-relevant) order items across the outlet, for the KOT."""
@@ -341,7 +341,7 @@ async def kitchen_items(
 @router.get("/kitchen/production", response_model=Dict[str, Any])
 async def kitchen_production(
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Production View (read-only): active quantities per dish, by department."""
@@ -365,7 +365,7 @@ class BulkItemStatusUpdate(BaseModel):
 @router.post("/kitchen/items/status", response_model=Dict[str, Any])
 async def kitchen_bulk_item_status(
     body: BulkItemStatusUpdate,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Move many items in one atomic request (KOT 'all' buttons)."""
@@ -396,7 +396,7 @@ class ReadyInventoryUpdate(BaseModel):
 async def kitchen_mark_ready(
     body: ReadyInventoryUpdate,
     restaurant: str = "demo",
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Ready inventory: e.g. 'Ready 5 Chicken Soup'. Tracking only."""

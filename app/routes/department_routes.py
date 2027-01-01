@@ -75,7 +75,7 @@ _DUPLICATE = "A department with this name already exists."
 async def list_departments(
     restaurant: str = "demo",
     include_inactive: bool = True,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     await require_role(principal, {"admin", "manager"})
@@ -87,7 +87,7 @@ async def list_departments(
 @router.post("", response_model=DepartmentOut, status_code=201)
 async def add_department(
     body: DepartmentIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     await require_role(principal, {"admin"})
@@ -106,7 +106,7 @@ async def add_department(
 async def edit_department(
     dept_id: int,
     body: DepartmentIn,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     await require_role(principal, {"admin"})
@@ -127,7 +127,7 @@ async def edit_department(
 async def set_department_status(
     dept_id: int,
     body: DepartmentStatus,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Disable (is_active=false) or re-enable a department. Never deletes."""

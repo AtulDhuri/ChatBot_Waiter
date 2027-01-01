@@ -29,7 +29,7 @@ staff_router = APIRouter(prefix="/postpaid", tags=["staff-postpaid"])
 async def get_postpaid_bill(
     body: PostpaidBillRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     row = await resolve_session(body.session_id, db, request)
     rest = await repo.get_restaurant_by_id(db, row["restaurant_id"])
@@ -81,7 +81,7 @@ async def get_postpaid_bill(
 async def pay_postpaid_bill(
     body: PostpaidBillRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Build the same display-only UPI QR as prepaid, using the open tab total."""
     row = await resolve_session(body.session_id, db, request)
@@ -131,7 +131,7 @@ async def pay_postpaid_bill(
 @staff_router.post("/settle")
 async def settle_postpaid(
     body: PostpaidSettleRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Verify payment for a postpaid session and close it when served."""
@@ -147,12 +147,14 @@ async def settle_postpaid(
     if not is_postpaid(rest.get("payment_mode")):
         raise HTTPException(status_code=409, detail="This restaurant uses prepaid checkout.")
 
+    # No order can be added to this table until the settlement commits.
+    await repo.lock_table(db, rest["id"], row["table_number"])
     due = [
         o["id"] for o in await repo.list_session_orders(db, session_id)
         if o.get("status") != "cancelled" and o.get("payment_status") != "verified"
     ]
     settled = await invoicing.settle_orders(db, rest["id"], due, body.payment_method, _principal)
-    await repo.mark_session_paid(db, session_id)
+    await repo.mark_session_paid(db, session_id, due)
     changed = len(due)
     closed = await repo.session_orders_all_served_and_paid(db, session_id)
     if closed:

@@ -402,7 +402,7 @@ def create_app(
 
     @app.get("/config.js", tags=["meta"])
     async def widget_config(
-        request: Request, db: AsyncSession = Depends(get_db)
+        request: Request, db: AsyncSession = Depends(get_db, scope="function")
     ):
         """Expose public widget config and resolve a slug to its display name."""
         display_name = settings.restaurant_name

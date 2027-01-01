@@ -268,7 +268,7 @@ function json(r) {
   }
   function sendRoomOrder(key, roomNumber, lines) {
     var no = roomNo(key);
-    return post('/rooms/bookings/' + encodeURIComponent(no) + '/orders', {
+    return postOrder('/rooms/bookings/' + encodeURIComponent(no) + '/orders', {
       room_number: roomNumber,
       items: lines.map(function (l) {
         return {
@@ -280,6 +280,18 @@ function json(r) {
     });
   }
 
+  // An unconfirmed order keeps its ID, so sending it again cannot duplicate it.
+  var unconfirmed = {};
+  function postOrder(path, body) {
+    var sig = path + JSON.stringify(body);
+    unconfirmed[sig] = unconfirmed[sig] ||
+      Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    body.request_id = unconfirmed[sig];
+    return post(path, body).then(function (res) {
+      delete unconfirmed[sig];
+      return res;
+    });
+  }
   function post(path, body) {
     return api(path, {
       method: 'POST',
@@ -331,7 +343,7 @@ function json(r) {
     billFor: billFor,
     newParcel: function () { return post('/waiter/parcels'); },
     sendOrder: function (tableKey, lines) {
-      return post('/waiter/orders', {
+      return postOrder('/waiter/orders', {
         table_key: tableKey,
         items: lines.map(function (l) {
           return { menu_item_id: l.d, quantity: l.q, notes: l.notes || [] };

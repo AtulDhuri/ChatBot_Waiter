@@ -43,7 +43,7 @@ def _clean_device_id(value: str) -> str:
 async def resolve_qr(
     body: QrResolveRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Resolve an opaque QR token to a customer-safe session.
 
@@ -132,7 +132,7 @@ async def resolve_qr(
 async def create_takeaway_session(
     body: QrTakeawaySessionRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Create a fresh takeaway session from the restaurant's opaque QR token."""
     mapping = await repo.resolve_qr_token(db, body.token.strip())
@@ -162,7 +162,7 @@ async def create_takeaway_session(
 @staff_router.post("/token", response_model=QrTokenResponse)
 async def mint_token(
     body: QrTokenRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Staff-only: get (or create) the durable opaque token for a table.
