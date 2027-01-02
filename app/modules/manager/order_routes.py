@@ -62,6 +62,7 @@ async def _cancel_order(
     principal: Dict[str, Any],
 ) -> OrderWithItems:
     _require_manager(principal)
+    await repo.lock_kitchen(db, int(principal["outletId"]))
     order = await fetch_order(db, order_id)
     require_tenant(principal, order["restaurant_id"])
     count = await repo.cancel_all_order_items(

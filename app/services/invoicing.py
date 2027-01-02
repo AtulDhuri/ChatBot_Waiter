@@ -276,28 +276,44 @@ async def live_invoices_for_orders(db: AsyncSession, order_ids: List[int]) -> Di
     return {int(r[0]): int(r[1]) for r in rows}
 
 
+async def amounts_due(
+    db: AsyncSession, restaurant_id: int, groups: Dict[Any, List[int]]
+) -> Dict[Any, Optional[Decimal]]:
+    """``amount_due`` for many groups of orders, in at most three queries."""
+    ids = sorted({i for group in groups.values() for i in group})
+    result: Dict[Any, Optional[Decimal]] = {key: None for key in groups}
+    if not ids:
+        return result
+    live = await live_invoices_for_orders(db, ids)
+    orders = {r[0]: r for r in (await db.execute(text(
+        "SELECT id, total, payment_status FROM orders "
+        "WHERE restaurant_id = :rid AND id = ANY(:ids) AND status <> 'cancelled'"
+    ), {"rid": restaurant_id, "ids": ids})).all()}
+    outstanding: Dict[int, Decimal] = {}
+    if live:
+        outstanding = {inv["id"]: inv["outstanding"] for inv in await list_invoices(
+            db, restaurant_id, "AND i.id = ANY(:ids)", {"ids": sorted(set(live.values()))})}
+    for key, group in groups.items():
+        if not group:
+            continue
+        rows = [orders[i] for i in set(group) if i in orders]
+        invoiced = {live[i] for i in group if i in live}
+        if not invoiced and all(r[2] != "verified" for r in rows):
+            continue
+        due = sum((money(r[1]) for r in rows if r[0] not in live and r[2] != "verified"), ZERO)
+        for invoice_id in {live[r[0]] for r in rows if r[0] in live}:
+            due += outstanding[invoice_id]
+        result[key] = due
+    return result
 async def amount_due(
     db: AsyncSession, restaurant_id: int, order_ids: List[int]
 ) -> Optional[Decimal]:
     """What "Paid" would collect for these orders, for screens to show.
-
     None when nothing is invoiced or already paid, so the caller's own total
     stands. Mirrors ``settle_orders``: the outstanding amount of each live
     invoice, plus unpaid orders that have no invoice yet.
     """
-    if not order_ids:
-        return None
-    live = await live_invoices_for_orders(db, order_ids)
-    rows = (await db.execute(text(
-        "SELECT id, total, payment_status FROM orders "
-        "WHERE restaurant_id = :rid AND id = ANY(:ids) AND status <> 'cancelled'"
-    ), {"rid": restaurant_id, "ids": order_ids})).all()
-    if not live and all(r[2] != "verified" for r in rows):
-        return None
-    due = sum((money(r[1]) for r in rows if r[0] not in live and r[2] != "verified"), ZERO)
-    for invoice_id in {live[r[0]] for r in rows if r[0] in live}:
-        due += (await get_invoice(db, restaurant_id, invoice_id))["outstanding"]
-    return due
+    return (await amounts_due(db, restaurant_id, {0: order_ids}))[0]
 
 
 async def _load_orders(db: AsyncSession, restaurant_id: int, order_ids: List[int], lock: bool):

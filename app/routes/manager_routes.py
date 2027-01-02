@@ -149,6 +149,7 @@ def _to_manager_order(r: dict) -> ManagerOrder:
         booking_no=r.get("booking_no"),
         room_number=r.get("room_number"),
         invoice_number=r.get("invoice_number"),
+        in_range=r.get("in_range", True),
         items=r["items"],
         subtotal=float(r["subtotal"]),
         tax=float(r["tax"]),
@@ -169,20 +170,33 @@ async def manager_orders(
     db: AsyncSession = Depends(get_db, scope="function"),
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
-    """All orders for an outlet (newest first) with items, instructions,
-    billing and zone. Optional filters: status, date_from, date_to."""
+    """Orders for an outlet (newest first) with items, instructions, billing
+    and zone. The current business day unless date_from/date_to are given, plus
+    unpaid orders and orders of rooms still checked in. Optional filter: status."""
     rest = await _resolve_restaurant(db, restaurant, _principal)
     rows = await repo.list_manager_orders(
         db, rest["id"], status=status, date_from=date_from, date_to=date_to
     )
     orders = [_to_manager_order(r) for r in rows]
-    for order in orders:
-        if order.invoice_number and order.payment_status != "verified":
-            due = await invoicing.amount_due(db, rest["id"], [order.id])
-            order.invoice_due = None if due is None else float(due)
+    open_invoiced = [o for o in orders if o.invoice_number and o.payment_status != "verified"]
+    dues = await invoicing.amounts_due(db, rest["id"], {o.id: [o.id] for o in open_invoiced})
+    for order in open_invoiced:
+        due = dues[order.id]
+        order.invoice_due = None if due is None else float(due)
     return orders
 
 
+@router.get("/summary")
+async def manager_summary(
+    restaurant: str = "demo",
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
+    """Sales, collections and outstanding amount for the selected business days."""
+    rest = await _resolve_restaurant(db, restaurant, _principal)
+    return await repo.day_summary(db, rest["id"], date_from, date_to)
 @router.post("/session/settle")
 async def settle_manager_session(
     body: ManagerSessionSettleRequest,
@@ -234,8 +248,11 @@ async def manager_orders_csv(
     """Export the (filtered) order list as CSV, one row per line item so
     instructions are visible per dish."""
     rest = await _resolve_restaurant(db, restaurant, _principal)
+    # Exports are that range's sales only, so no order is counted twice
+    # across daily files.
     rows = await repo.list_manager_orders(
-        db, rest["id"], status=status, date_from=date_from, date_to=date_to
+        db, rest["id"], status=status, date_from=date_from, date_to=date_to,
+        include_carried=False,
     )
 
     buf = io.StringIO()

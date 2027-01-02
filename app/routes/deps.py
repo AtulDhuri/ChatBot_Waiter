@@ -1,9 +1,7 @@
 """Shared route dependencies: resolving and validating sessions."""
 from __future__ import annotations
 
-import hashlib
 import logging
-import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import Depends, HTTPException, Request, status
@@ -28,60 +26,6 @@ async def get_db() -> AsyncSession:
     # is sent, so a failed save is reported and the next request sees the data.
     async for s in get_session():
         yield s
-
-
-# ---------------------------------------------------------------------------
-# Short-lived in-process auth cache
-# ---------------------------------------------------------------------------
-# Each authenticated API call previously opened a *second* DB connection just
-# to re-validate the JWT's user row.  For a Supabase-hosted DB using NullPool
-# that means two full TLS handshakes + round-trips before any real work.
-#
-# We cache the validated user record keyed on the JWT signature (the last
-# segment of the token, which is an HMAC of the payload — unique per token
-# issuance).  TTL is 30 s: short enough to pick up role/status changes quickly,
-# long enough that rapid successive button clicks share a single DB validation.
-#
-# The cache is per-process and not shared across workers, which is fine: a
-# revoked account is blocked at most 30 s per worker, matching the security
-# posture of any short-TTL token scheme.
-
-_AUTH_CACHE: dict[str, tuple[float, dict]] = {}   # sig -> (expires_at, user_row)
-_AUTH_CACHE_TTL = 30          # seconds
-_AUTH_CACHE_MAX = 2000        # entries; prevents unbounded growth
-
-
-def _cache_key(token: str) -> str:
-    """Use the last JWT segment (HMAC signature) as the cache key."""
-    return token.rsplit(".", 1)[-1]
-
-
-def _cache_get(token: str) -> Optional[dict]:
-    key = _cache_key(token)
-    entry = _AUTH_CACHE.get(key)
-    if entry and entry[0] > time.monotonic():
-        return entry[1]
-    _AUTH_CACHE.pop(key, None)
-    return None
-
-
-def _cache_set(token: str, user_row: dict) -> None:
-    if len(_AUTH_CACHE) >= _AUTH_CACHE_MAX:
-        # Evict ~10 % of the oldest entries to stay bounded.
-        cutoff = time.monotonic()
-        expired = [k for k, (exp, _) in _AUTH_CACHE.items() if exp <= cutoff]
-        for k in expired[:max(1, _AUTH_CACHE_MAX // 10)]:
-            _AUTH_CACHE.pop(k, None)
-        if len(_AUTH_CACHE) >= _AUTH_CACHE_MAX:
-            # Still full — drop arbitrary entries to make room.
-            for k in list(_AUTH_CACHE)[:_AUTH_CACHE_MAX // 10]:
-                _AUTH_CACHE.pop(k, None)
-    _AUTH_CACHE[_cache_key(token)] = (time.monotonic() + _AUTH_CACHE_TTL, user_row)
-
-
-def invalidate_auth_cache(token: str) -> None:
-    """Remove a specific token from the cache (call on logout/role change)."""
-    _AUTH_CACHE.pop(_cache_key(token), None)
 
 
 # ---------------------------------------------------------------------------
@@ -127,12 +71,9 @@ async def _authenticate_staff(
 ) -> Dict[str, Any]:
     """Authenticate an admin/staff request.
 
-    Uses the request's already-open DB session (injected by FastAPI's
-    dependency graph) so NO second connection is opened.  Both this dependency
-    and the route handler that calls it depend on the same ``get_db``
-    function, so FastAPI deduplicates them and shares one session per request.
-    Validated user rows are cached in-process for 30 s to absorb rapid
-    successive calls.
+    Uses the request's own DB session. The user row is read on every request,
+    not cached, so disabling an account takes effect at once in every server
+    process.
     """
     from app.services.auth import decode_token, token_from_request
 
@@ -142,42 +83,37 @@ async def _authenticate_staff(
 
     payload = decode_token(token)   # verifies HMAC + expiry (pure CPU, no DB)
 
-    # --- cache hit: skip the DB round-trip entirely ---
-    cached = _cache_get(token)
-    if cached is None:
-        try:
-            user = (
-                await db.execute(_AUTH_QUERY, {"uid": payload.get("userId")})
-            ).mappings().first()
-        except Exception:
-            # Fallback: retry without the tenants/outlets join (legacy schema).
-            user = (
-                await db.execute(
-                    text("""SELECT u.active, u.status, u.role, u.tenant_id,
-                                   u.outlet_id, r.subscription_status,
-                                   r.slug AS restaurant_slug
-                            FROM   users u
-                            JOIN   restaurants r ON r.id = u.outlet_id
-                            WHERE  u.id = :uid"""),
-                    {"uid": payload.get("userId")},
-                )
-            ).mappings().first()
-
-        if not user or not user["active"] or user.get("status", "ACTIVE") != "ACTIVE":
-            raise HTTPException(status_code=401, detail="Account is disabled.")
-        if (
-            int(user["tenant_id"]) != int(payload.get("tenantId", -1))
-            or int(user["outlet_id"]) != int(payload.get("outletId", -1))
-        ):
-            raise HTTPException(
-                status_code=403, detail="Authentication tenant mismatch."
+    try:
+        user = (
+            await db.execute(_AUTH_QUERY, {"uid": payload.get("userId")})
+        ).mappings().first()
+    except Exception:
+        # Fallback: retry without the tenants/outlets join (legacy schema).
+        user = (
+            await db.execute(
+                text("""SELECT u.active, u.status, u.role, u.tenant_id,
+                               u.outlet_id, r.subscription_status,
+                               r.slug AS restaurant_slug
+                        FROM   users u
+                        JOIN   restaurants r ON r.id = u.outlet_id
+                        WHERE  u.id = :uid"""),
+                {"uid": payload.get("userId")},
             )
-        cached = dict(user)
-        _cache_set(token, cached)
+        ).mappings().first()
 
-    # Merge cached DB fields into the decoded JWT payload.
-    payload["role"] = cached["role"]
-    payload["restaurantSlug"] = cached.get("restaurant_slug")
+    if not user or not user["active"] or user.get("status", "ACTIVE") != "ACTIVE":
+        raise HTTPException(status_code=401, detail="Account is disabled.")
+    if (
+        int(user["tenant_id"]) != int(payload.get("tenantId", -1))
+        or int(user["outlet_id"]) != int(payload.get("outletId", -1))
+    ):
+        raise HTTPException(
+            status_code=403, detail="Authentication tenant mismatch."
+        )
+
+    # Merge the DB fields into the decoded JWT payload.
+    payload["role"] = user["role"]
+    payload["restaurantSlug"] = user["restaurant_slug"]
     # Subscription is owned by the tenant (tenants table), not the user, and is
     # re-evaluated on every request so expiry also blocks already-logged-in
     # users. The JWT claim is informational only.
@@ -249,6 +185,13 @@ async def require_role(
     return principal
 
 
+def check_cart_size(quantities: List[int]) -> None:
+    if len(quantities) > pricing.MAX_CART_LINES or sum(quantities) > pricing.MAX_CART_QTY:
+        raise HTTPException(
+            status_code=422,
+            detail=f"One order can have up to {pricing.MAX_CART_LINES} lines and "
+            f"{pricing.MAX_CART_QTY} items. Please split it.",
+        )
 async def resolve_cart(
     db: AsyncSession, row: Dict[str, Any], client_cart
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -266,6 +209,7 @@ async def resolve_cart(
                 )
     else:
         cart = row["cart"] or []
+    check_cart_size([int(c.get("quantity") or 1) for c in cart])
     lookup = await repo.get_price_lookup(db, row["restaurant_id"])
     zone = row.get("zone")
     return pricing.reprice_cart(cart, lookup, zone=zone)

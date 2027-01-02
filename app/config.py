@@ -180,6 +180,11 @@ class Settings(BaseSettings):
     room_bill_timezone: str = Field(
         default="Asia/Kolkata", validation_alias="ROOM_BILL_TIMEZONE"
     )
+    # Hour (local time) when a new business day starts for the manager screen,
+    # sales reports and order numbers. Invoices and GST use the calendar date.
+    business_day_cutoff_hour: int = Field(
+        default=4, ge=0, le=12, validation_alias="BUSINESS_DAY_CUTOFF_HOUR"
+    )
 
     # Retrieval / chunking
     top_k: int = Field(

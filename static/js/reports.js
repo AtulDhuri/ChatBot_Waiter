@@ -14,8 +14,10 @@
   function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function money(n) { return (state.data && state.data.currency || '$') + Number(n || 0).toFixed(2); }
 
+  var businessToday = null;  // from the server; differs from the calendar after midnight
   function setRange(kind) {
-    var to = new Date(), from = new Date();
+    var to = businessToday ? new Date(businessToday + 'T12:00:00') : new Date();
+    var from = new Date(to);
     if (kind === '7')  from.setDate(to.getDate() - 6);
     if (kind === '30') from.setDate(to.getDate() - 29);
     if (kind !== 'custom') {
@@ -215,7 +217,13 @@
 
   var outletParam = new URLSearchParams(location.search).get('r');
   if (outletParam) document.getElementById('outlet').value = outletParam;
-  setRange('30');
-  run();
+  authFetch('/reports/business-day')
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .catch(function () { return {}; })
+    .then(function (d) {
+      businessToday = d.business_day || null;
+      setRange('30');
+      run();
+    });
 
 }());

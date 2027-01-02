@@ -466,6 +466,8 @@ class ManagerOrder(BaseModel):
     id: int
     invoice_number: Optional[str] = None
     invoice_due: Optional[float] = None
+    # False for an order carried onto the screen from another business day.
+    in_range: bool = True
     order_no: str
     session_id: Optional[str] = None
     order_type: str = "dine_in"

@@ -47,25 +47,26 @@ Tested on a copy of the `dineos` database, including uncommitted changes.
   - Where: `waiter_mark_paid`
   - Fix: lock the orders, then re-check whether they are already paid
   - Tested: up to 10 successes from 10 taps
-- [ ] **M2. No limit on cart lines.** A customer placed a 5,000-line order worth 299,250.
+- [x] **M2. No limit on cart lines.** A customer placed a 5,000-line order worth 299,250.
   - Where: cart fields in `app/schemas.py`
   - Fix: cap lines and total quantity
   - Tested
-- [ ] **M3. Bad input causes server errors (500).** Huge IDs, null characters and invalid dates; 13 of 23 inputs failed.
+- [x] **M3. Bad input causes server errors (500).** Huge IDs, null characters and invalid dates; 13 of 23 inputs failed.
   - Where: order, invoice, session, menu, login, report and pay-mode routes
   - Fix: validate ID ranges, dates and text
   - Tested
-- [ ] **M4. Kitchen actions can deadlock** and return 500.
+- [x] **M4. Kitchen actions can deadlock** and return 500.
   - Where: item status and cancel functions in `app/db/repository.py`
   - Fix: lock rows in one consistent order, or retry
   - Tested: 14/1500 random mixed actions; none with 2-10 "preparing/ready" taps
-- [ ] **M5. Rooms screen slows as bookings grow** (queries repeated per booking).
+- [x] **M5. Rooms screen slows as bookings grow** (queries repeated per booking).
   - Where: `list_bookings` in `app/modules/rooms/repository.py`
   - Fix: fetch totals in one query
   - Tested: 0.07 s at 10 bookings, about 1 s at 300
-- [ ] **M6. Staff screens slow down with many users** on heavy test data (200 tables).
+- [x] **M6. Staff screens slow down with many users** on heavy test data (200 tables).
   - Where: waiter bootstrap, kitchen orders, manager orders
   - Fix: profile first; reduce queries and returned data
+  - Done: waiter screen down from 606 queries to 9; manager screen shows today plus rooms not checked out. Kitchen screen left as is (open orders only)
   - Tested: waiter screen 0.35 s for 1 user, about 9 s median for 40
 
 ## Low
@@ -77,7 +78,7 @@ Tested on a copy of the `dineos` database, including uncommitted changes.
 - [ ] **L2. Some connections fail at 300 simultaneous menu requests.**
   - Fix: retest on the real server setup before changing anything
   - Tested: 12/1500
-- [ ] **L3. A disabled staff account can keep working for up to 30 s** (login cache).
+- [x] **L3. A disabled staff account can keep working for up to 30 s** (login cache).
   - Where: `app/routes/deps.py`
   - Fix: clear the cache when an account is disabled
   - Code only

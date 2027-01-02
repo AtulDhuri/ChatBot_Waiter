@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,7 @@ from app.db import repository as repo
 from app.modules.rooms import folio
 from app.modules.rooms import repository as rooms_repo
 from app.routes import invoice_routes
-from app.routes.deps import get_db, require_staff
+from app.routes.deps import check_cart_size, get_db, require_staff
 from app.services import (billing, entitlements, idempotency, invoice_render, invoicing,
                           payments, receipt_printing, tax_profile)
 from app.services.auth import audit
@@ -68,6 +68,12 @@ class RoomOrderIn(BaseModel):
 class RoomPayment(BaseModel):
     payment_method: str = Field(pattern="^(cash|upi|card)$")
     date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    @field_validator("date")
+    @classmethod
+    def _real_date(cls, value: Optional[str]) -> Optional[str]:
+        if value:
+            date.fromisoformat(value)
+        return value
 
 
 class CloseBooking(BaseModel):
@@ -255,6 +261,7 @@ async def create_room_order(
 ):
     _require_rooms(principal)
     rid = int(principal["outletId"])
+    check_cart_size([line.quantity for line in body.items])
     booking = await _booking_or_404(db, rid, booking_no, lock=True)
     request_key = None
     if body.request_id:

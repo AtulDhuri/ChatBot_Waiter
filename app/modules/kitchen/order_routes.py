@@ -96,6 +96,7 @@ async def set_item_status(
     rid = int(_principal["outletId"])
     require_tenant(_principal, rid)
     role = _principal.get("role")
+    await repo.lock_kitchen(db, rid)
     updated = await repo.update_item_status(
         db, item_id, body.status,
         changed_by=_principal.get("userId"),
@@ -133,6 +134,7 @@ async def cancel_order_item(
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Staff cancels a single item while it is pending or accepted."""
+    await repo.lock_kitchen(db, int(_principal["outletId"]))
     item = await fetch_order(db, order_id)
     require_tenant(_principal, item["restaurant_id"])
 
@@ -181,6 +183,7 @@ async def reduce_order_item_quantity(
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Reduce an item's quantity. Reaching zero auto-cancels the item."""
+    await repo.lock_kitchen(db, int(_principal["outletId"]))
     item = await fetch_order(db, order_id)
     require_tenant(_principal, item["restaurant_id"])
 
@@ -238,6 +241,7 @@ async def cancel_order_endpoint(
     _principal: Dict[str, Any] = Depends(require_staff),
 ):
     """Cancel every non-terminal item in an order (kitchen or manager)."""
+    await repo.lock_kitchen(db, int(_principal["outletId"]))
     order = await fetch_order(db, order_id)
     require_tenant(_principal, order["restaurant_id"])
     allowed = (repo.ITEM_PENDING, repo.ITEM_ACCEPTED, repo.ITEM_PREPARING, repo.ITEM_READY)
@@ -372,6 +376,7 @@ async def kitchen_bulk_item_status(
     if _principal.get("role") not in {"admin", "manager", "kitchen"}:
         raise HTTPException(status_code=403, detail="Kitchen access required.")
     rid = int(_principal["outletId"])
+    await repo.lock_kitchen(db, rid)
     updated = await repo.bulk_update_item_status(
         db, rid, body.item_ids, body.status,
         changed_by=_principal.get("userId"),

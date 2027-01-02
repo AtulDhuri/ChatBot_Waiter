@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -132,6 +133,17 @@ async def lifespan(app: FastAPI):
     await dispose_db()
 
 
+# PostgreSQL "data exception" codes that only unusable input produces: wrong or
+# out-of-range values, bad dates, and characters the database cannot store.
+_BAD_INPUT_SQLSTATES = {"22000", "22003", "22007", "22008", "22021", "22P02", "22P05"}
+async def _bad_data_handler(request: Request, exc: DBAPIError):
+    if getattr(exc.orig, "sqlstate", None) not in _BAD_INPUT_SQLSTATES:
+        raise exc
+    logger.warning("Rejected invalid input on %s: %s", request.url.path, str(exc.orig)[:200])
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "The request contains a value that is invalid or out of range."},
+    )
 def create_app(
     module: str,
     routers: Iterable[APIRouter],
@@ -148,6 +160,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.module = module
+    app.add_exception_handler(DBAPIError, _bad_data_handler)
 
     app.add_middleware(
         CORSMiddleware,

@@ -300,26 +300,38 @@
     };
   }
 
+  var SUMMARY = null;        // sales, collections and outstanding from the server
+  var SHOWN_ORDERS = [];
+  // Money figures come from the server: they include payments for orders that
+  // are not on screen.
+  function fetchSummary() {
+    sfetch('/manager/summary?' + query())
+      .then(function (r) { if (!r.ok) throw Error(); return r.json(); })
+      .then(function (s) { SUMMARY = s; renderSummary(SHOWN_ORDERS); })
+      .catch(function () {});
+  }
   function renderSummary(orders) {
+    SHOWN_ORDERS = orders;
     var cur = orders.length ? orders[0].currency : '';
-    var revenue = 0, count = 0;
-    orders.forEach(function (o) {
-      if (o.status !== 'cancelled') { revenue += Number(o.total || 0); count++; }
-    });
+    var dated = orders.filter(function (o) { return o.in_range !== false; });
+    var amount = function (key) { return SUMMARY ? money(cur, SUMMARY[key]) : '…'; };
+    var picked = document.getElementById('dateFrom').value || document.getElementById('dateTo').value;
 
     var activeOrders  = orders.filter(function (o) { return ACTIVE_STATUSES[o.status]; });
     var delayedOrders = activeOrders.filter(function (o) { return elapsedMinutes(o.created_at) >= 20; });
 
-    var nonCancelled = orders.filter(function (o) { return o.status !== 'cancelled'; });
+    var nonCancelled = dated.filter(function (o) { return o.status !== 'cancelled'; });
     var prepTimes    = nonCancelled.map(function (o) { return elapsedMinutes(o.created_at); });
     var avgPrep      = prepTimes.length ? Math.round(prepTimes.reduce(function (s, v) { return s + v; }, 0) / prepTimes.length) : 0;
     var maxPrep      = prepTimes.length ? Math.max.apply(null, prepTimes) : 0;
-    var over20       = nonCancelled.length ? Math.round(delayedOrders.length / nonCancelled.length * 100) : 0;
+    var over20       = nonCancelled.length ? Math.round(delayedOrders.filter(function (o) { return o.in_range !== false; }).length / nonCancelled.length * 100) : 0;
 
     summaryEl.innerHTML =
       "<div class='kpi'><div class='n'>" + orders.length + "</div><div class='l'>Orders shown</div></div>" +
-      "<div class='kpi'><div class='n'>" + count           + "</div><div class='l'>Billable</div></div>" +
-      "<div class='kpi'><div class='n'>" + money(cur, revenue) + "</div><div class='l'>Revenue</div></div>" +
+      (SUMMARY && !picked ? "<div class='kpi'><div class='n'>" + esc(SUMMARY.business_day) + "</div><div class='l'>Business day</div></div>" : '') +
+      "<div class='kpi'><div class='n'>" + amount('sales') + "</div><div class='l'>Sales</div></div>" +
+      "<div class='kpi'><div class='n'>" + amount('collections') + "</div><div class='l'>Collected</div></div>" +
+      "<div class='kpi'><div class='n'>" + amount('outstanding') + "</div><div class='l'>Outstanding (all)</div></div>" +
       "<div class='kpi delayed-kpi'><div class='n'>" + delayedOrders.length + "</div><div class='l'>Delayed (&gt;20 min)</div></div>" +
       "<div class='kpi'><div class='n'>" + avgPrep + " min</div><div class='l'>Avg prep time</div></div>" +
       "<div class='kpi'><div class='n'>" + maxPrep + " min</div><div class='l'>Longest order today</div></div>" +
@@ -959,6 +971,7 @@
     fetchReceiptCfg();
     fetchUpiCfg();
     fetchRoomCheckoutAlerts();
+    fetchSummary();
     sfetch('/manager/orders?' + query())
       .then(function (r) { if (!r.ok) throw new Error('Load failed (' + r.status + ')'); return r.json(); })
       .then(function (data) {
@@ -974,6 +987,7 @@
     if (document.hidden) return;
     if (document.getElementById('modalBg').classList.contains('open')) return;
     fetchRoomCheckoutAlerts();
+    fetchSummary();
     sfetch('/manager/orders?' + query())
       .then(function (r) { if (!r.ok) throw Error(); return r.json(); })
       .then(function (data) {
@@ -984,14 +998,11 @@
       .catch(function () {});
   }
 
-  function todayStr() {
-    var d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  }
+  // Blank dates mean the current business day, so an open screen rolls over at
+  // the cutoff by itself.
   function setToday() {
-    var t = todayStr();
-    document.getElementById('dateFrom').value = t;
-    document.getElementById('dateTo').value   = t;
+    document.getElementById('dateFrom').value = '';
+    document.getElementById('dateTo').value   = '';
   }
 
   // ── Realtime setup ────────────────────────────────────────────────────────
@@ -1159,7 +1170,7 @@
       .then(function (r) { return r.json(); })
       .then(function (data) {
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(data.filter(function (o) { return o.in_range !== false; }), null, 2)], { type: 'application/json' }));
         a.download = 'orders-' + restaurant() + '.json';
         a.click();
       })

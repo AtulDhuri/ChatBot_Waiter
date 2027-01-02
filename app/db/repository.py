@@ -6,10 +6,13 @@ import time
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from zoneinfo import ZoneInfo
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.services import business_day
 
 # ---------------------------------------------------------------------------
 # In-process menu cache
@@ -19,8 +22,8 @@ from app.config import settings
 # writes the same SELECT fires on every /menu and /manager/setup-data request
 # (one per customer page-load), paying a full Supabase round-trip each time.
 #
-# A simple dict cache keyed on restaurant_id (identical to the _AUTH_CACHE
-# in deps.py) eliminates that round-trip on warm hits.  TTL is 60 s as a
+# A simple dict cache keyed on restaurant_id eliminates that round-trip on
+# warm hits.  TTL is 60 s as a
 # safety net in case an invalidation is missed; it matches the public
 # Cache-Control max-age already set on /menu responses.
 #
@@ -75,7 +78,10 @@ def _as_date(value: Optional[str]) -> Optional[date]:
         return value.date()
     if isinstance(value, date):
         return value
-    return date.fromisoformat(str(value).strip())
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Dates must be valid and in YYYY-MM-DD form.")
 
 
 # ---- Restaurants ---------------------------------------------------------
@@ -1976,12 +1982,21 @@ async def lock_table(session: AsyncSession, restaurant_id: int, table_number: st
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {"key": f"table:{restaurant_id}:{table_number}"},
     )
+async def lock_kitchen(session: AsyncSession, restaurant_id: int) -> None:
+    """One item status change or cancellation at a time per outlet.
+    These touch item, order and stock rows in different orders, which deadlocks
+    when they overlap. Take it before writing anything in the transaction.
+    """
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"kitchen:{restaurant_id}"},
+    )
 async def _next_order_no(session: AsyncSession, restaurant_id: int) -> str:
     """Short per-outlet daily sequence like 'A17'.
 
     The counter row stays locked until the order commits, so simultaneous
-    orders get distinct numbers. The day is the local business day. The first
-    use on a day starts after any orders already placed that day.
+    orders get distinct numbers. Numbers restart with each business day. The
+    first use on a day starts after any orders already placed that day.
     """
     row = (
         await session.execute(
@@ -1991,14 +2006,16 @@ async def _next_order_no(session: AsyncSession, restaurant_id: int) -> str:
                 SELECT :rid, t.day, 1 + (
                     SELECT count(*) FROM orders o
                     WHERE o.restaurant_id = :rid
-                      AND o.created_at >= t.day::timestamp AT TIME ZONE :tz)
-                FROM (SELECT (now() AT TIME ZONE :tz)::date AS day) t
+                      AND o.created_at >= (t.day + make_interval(hours => :cutoff))
+                                          AT TIME ZONE :tz)
+                FROM (SELECT CAST(:day AS date) AS day) t
                 ON CONFLICT (restaurant_id, day)
                     DO UPDATE SET last_no = order_counters.last_no + 1
                 RETURNING day, last_no
                 """
             ),
-            {"rid": restaurant_id, "tz": settings.room_bill_timezone},
+            {"rid": restaurant_id, "tz": settings.room_bill_timezone,
+             "cutoff": settings.business_day_cutoff_hour, "day": business_day.today()},
         )
     ).first()
     # Day-of-year modulo 26 gives a rotating letter prefix (cosmetic).
@@ -2148,16 +2165,69 @@ async def list_orders(
     return orders
 
 
+async def day_summary(
+    session: AsyncSession, restaurant_id: int,
+    date_from: Optional[str] = None, date_to: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Sales and collections for a range of business days, and what is unpaid now.
+    Sales are orders placed in the range. Collections are money received in the
+    range, whenever the order was placed: invoice payments less refunds and
+    reversals, plus orders paid without an invoice.
+    """
+    today = business_day.today()
+    dfrom, dto = _as_date(date_from), _as_date(date_to)
+    if dfrom is None and dto is None:
+        dfrom = dto = today
+    params = {"rid": restaurant_id, **business_day.params(),
+              "dfrom": dfrom or date.min, "dto": dto or date.max}
+    def between(column: str) -> str:
+        return f"{business_day.sql(column)} BETWEEN :dfrom AND :dto"
+    sales = (await session.execute(text(
+        "SELECT count(*), COALESCE(sum(total), 0) FROM orders "
+        f"WHERE restaurant_id = :rid AND status <> 'cancelled' AND {between('created_at')}"
+    ), params)).first()
+    invoiced = (await session.execute(text(
+        "SELECT COALESCE(sum(CASE WHEN kind = 'payment' THEN amount ELSE -amount END), 0) "
+        f"FROM invoice_payments WHERE restaurant_id = :rid AND {between('paid_at')}"
+    ), params)).scalar_one()
+    direct = (await session.execute(text(
+        "SELECT COALESCE(sum(total), 0) FROM orders o "
+        "WHERE restaurant_id = :rid AND status <> 'cancelled' AND payment_status = 'verified' "
+        f"AND {between('o.paid_at')} AND NOT EXISTS "
+        "(SELECT 1 FROM invoice_orders io WHERE io.order_id = o.id AND io.active)"
+    ), params)).scalar_one()
+    unpaid = (await session.execute(text(
+        "SELECT id, total FROM orders WHERE restaurant_id = :rid "
+        "AND status <> 'cancelled' AND payment_status <> 'verified'"
+    ), {"rid": restaurant_id})).all()
+    # Allows for part payments on invoiced orders.
+    from app.services import invoicing
+    due = await invoicing.amount_due(session, restaurant_id, [r[0] for r in unpaid])
+    return {
+        "business_day": today.isoformat(),
+        "cutoff_hour": settings.business_day_cutoff_hour,
+        "sales_orders": int(sales[0]),
+        "sales": float(sales[1]),
+        "collections": float(invoiced + direct),
+        "outstanding_orders": len(unpaid),
+        "outstanding": float(sum(r[1] for r in unpaid) if due is None else due),
+    }
 async def list_manager_orders(
     session: AsyncSession,
     restaurant_id: int,
     status: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    include_carried: bool = True,
 ) -> List[Dict[str, Any]]:
-    """All orders for the manager dashboard, newest first, with optional
-    status and date-range (inclusive, 'YYYY-MM-DD' UTC) filters."""
-    params: Dict[str, Any] = {"rid": restaurant_id}
+    """Orders for the manager dashboard, newest first.
+    Dates are inclusive 'YYYY-MM-DD' business days; with neither given, the
+    current one. An order belongs to the day it was placed (``in_range``).
+    When the range includes the current day, orders still needing attention are
+    added whatever their day (``include_carried``): unpaid ones, and those of
+    room bookings that have not checked out.
+    """
+    params: Dict[str, Any] = {"rid": restaurant_id, **business_day.params()}
     where = "orders.restaurant_id = :rid"
     if status:
         where += " AND orders.status = :status"
@@ -2166,12 +2236,23 @@ async def list_manager_orders(
     # a str here raises DataError ("'str' object has no attribute 'toordinal'").
     dfrom = _as_date(date_from)
     dto = _as_date(date_to)
+    today = business_day.today()
+    if dfrom is None and dto is None:
+        dfrom = dto = today
+    day = business_day.sql("orders.created_at")
+    bounds = []
     if dfrom is not None:
-        where += " AND orders.created_at::date >= :dfrom"
+        bounds.append(f"{day} >= :dfrom")
         params["dfrom"] = dfrom
     if dto is not None:
-        where += " AND orders.created_at::date <= :dto"
+        bounds.append(f"{day} <= :dto")
         params["dto"] = dto
+    in_range = " AND ".join(bounds)
+    wanted = in_range
+    if include_carried and (dfrom is None or dfrom <= today) and (dto is None or dto >= today):
+        wanted = (f"(({in_range}) OR rb.status = 'OPEN' OR "
+                  "(orders.status <> 'cancelled' AND orders.payment_status <> 'verified'))")
+    where += f" AND {wanted}"
     rows = (
         await session.execute(
             text(
@@ -2182,7 +2263,7 @@ async def list_manager_orders(
                        orders.total, orders.currency, orders.status,
                        orders.payment_status, orders.created_at, orders.tax_breakdown,
                        orders.booking_id, orders.room_number, rb.booking_no,
-                       inv.invoice_number
+                       inv.invoice_number, ({in_range}) AS in_range
                 FROM orders
                 LEFT JOIN room_bookings rb ON rb.id = orders.booking_id
                 LEFT JOIN invoice_orders io ON io.order_id = orders.id AND io.active
@@ -2439,18 +2520,19 @@ async def sales_report(
 ) -> Dict[str, Any]:
     """Aggregate sales for an outlet over an optional date range (inclusive).
 
-    Excludes cancelled orders from revenue. Dates are 'YYYY-MM-DD' (UTC).
+    Excludes cancelled orders from revenue. Dates are 'YYYY-MM-DD' business days.
     """
-    params: Dict[str, Any] = {"rid": restaurant_id}
+    params: Dict[str, Any] = {"rid": restaurant_id, **business_day.params()}
     where = "restaurant_id = :rid AND status <> 'cancelled'"
+    day = business_day.sql("created_at")
     # Bind real date objects; see list_manager_orders for why strings fail.
     dfrom = _as_date(date_from)
     dto = _as_date(date_to)
     if dfrom is not None:
-        where += " AND created_at::date >= :dfrom"
+        where += f" AND {day} >= :dfrom"
         params["dfrom"] = dfrom
     if dto is not None:
-        where += " AND created_at::date <= :dto"
+        where += f" AND {day} <= :dto"
         params["dto"] = dto
 
     totals = (
@@ -2527,20 +2609,21 @@ async def analytics_dashboard(
 
     Revenue is intentionally limited to served orders, while order volume and
     status counts include every non-cancelled order in the selected range.
-    Dates are inclusive UTC calendar dates, matching the existing reports API.
+    Dates are inclusive business days, matching the existing reports API.
     """
-    params: Dict[str, Any] = {}
+    params: Dict[str, Any] = {**business_day.params()}
     where = "1=1"
+    day = business_day.sql("o.created_at")
     if restaurant and restaurant != "all":
         where += " AND r.slug = :restaurant"
         params["restaurant"] = restaurant
     dfrom = _as_date(date_from)
     dto = _as_date(date_to)
     if dfrom is not None:
-        where += " AND o.created_at::date >= :dfrom"
+        where += f" AND {day} >= :dfrom"
         params["dfrom"] = dfrom
     if dto is not None:
-        where += " AND o.created_at::date <= :dto"
+        where += f" AND {day} <= :dto"
         params["dto"] = dto
 
     totals = (await session.execute(text(f"""
@@ -2564,12 +2647,12 @@ async def analytics_dashboard(
     """), params)).mappings().all()
 
     trend_rows = (await session.execute(text(f"""
-        SELECT o.created_at::date AS day,
+        SELECT {day} AS day,
                count(*) FILTER (WHERE o.status <> 'cancelled') AS orders,
                COALESCE(sum(o.total) FILTER (WHERE o.status = 'served'), 0) AS revenue
         FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
         WHERE {where}
-        GROUP BY o.created_at::date ORDER BY day
+        GROUP BY 1 ORDER BY day
     """), params)).mappings().all()
 
     item_rows = (await session.execute(text(f"""
@@ -2583,13 +2666,13 @@ async def analytics_dashboard(
     """), params)).mappings().all()
 
     summary_rows = (await session.execute(text(f"""
-        SELECT o.created_at::date AS day,
+        SELECT {day} AS day,
                count(*) FILTER (WHERE o.status <> 'cancelled') AS orders,
                COALESCE(sum(o.total) FILTER (WHERE o.status = 'served'), 0) AS revenue,
                count(*) FILTER (WHERE o.status = 'served') AS completed_orders
         FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
         WHERE {where}
-        GROUP BY o.created_at::date ORDER BY day DESC
+        GROUP BY 1 ORDER BY day DESC
     """), params)).mappings().all()
 
     params["outlet_all"] = restaurant == "all"

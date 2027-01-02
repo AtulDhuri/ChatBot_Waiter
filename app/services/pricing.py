@@ -12,6 +12,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.billing import classify_item
 
 MAX_QTY_PER_ITEM = 99
+# Limits for one order, across all of its lines.
+MAX_CART_LINES = 100
+MAX_CART_QTY = 500
 
 
 def resolve_zone_price(canonical: Dict[str, Any], zone: Optional[str]) -> float:

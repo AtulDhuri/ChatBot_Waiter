@@ -359,6 +359,8 @@ async def execute_in_session(session: AsyncSession, principal: Dict[str, Any],
     uid = principal.get("userId")
     role = principal.get("role")
     rhash = _request_hash(payload)
+    # Same per-outlet lock as the manual kitchen actions.
+    await repo.lock_kitchen(session, rid)
 
     # 1. Idempotency claim + live menu check in ONE round trip.
     #    ON CONFLICT waits for a concurrent transaction holding the same id,

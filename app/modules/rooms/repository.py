@@ -85,21 +85,25 @@ async def set_rooms(db: AsyncSession, booking_id: int, rooms: Iterable[str]) -> 
     return clean
 
 
-async def _due(db: AsyncSession, order_ids: List[int], fallback: float) -> float:
-    """Outstanding amount, allowing for part-paid invoices."""
-    if not order_ids:
-        return fallback
-    rid = (await db.execute(
-        text("SELECT restaurant_id FROM orders WHERE id = :id"), {"id": order_ids[0]}
-    )).scalar_one()
-    due = await invoicing.amount_due(db, rid, order_ids)
-    return fallback if due is None else float(due)
+async def _dues(
+    db: AsyncSession, restaurant_id: int, fallbacks: Dict[int, float]
+) -> Dict[int, float]:
+    """Outstanding amount per booking, allowing for part-paid invoices.
 
-
-async def _booking_order_ids(db: AsyncSession, booking_id: int) -> List[int]:
-    return [int(i) for i in (await db.execute(
-        text("SELECT id FROM orders WHERE booking_id = :bid ORDER BY id"), {"bid": booking_id}
-    )).scalars()]
+    ``fallbacks`` maps booking id to the unpaid order total, used when nothing
+    is invoiced or paid yet.
+    """
+    if not fallbacks:
+        return {}
+    orders: Dict[int, List[int]] = {bid: [] for bid in fallbacks}
+    for bid, order_id in (await db.execute(
+        text("SELECT booking_id, id FROM orders WHERE booking_id = ANY(:ids) ORDER BY id"),
+        {"ids": list(fallbacks)},
+    )).all():
+        orders[int(bid)].append(int(order_id))
+    dues = await invoicing.amounts_due(db, restaurant_id, orders)
+    return {bid: fallback if dues[bid] is None else float(dues[bid])
+            for bid, fallback in fallbacks.items()}
 
 
 async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, Any]]:
@@ -133,13 +137,15 @@ async def list_bookings(db: AsyncSession, restaurant_id: int) -> List[Dict[str, 
         GROUP BY booking_id
     """), {"ids": ids})).mappings().all()
     totals_by_id = {int(row["booking_id"]): row for row in totals}
+    dues = await _dues(db, restaurant_id, {
+        bid: float(totals_by_id[bid]["amount_due"]) if bid in totals_by_id else 0.0
+        for bid in ids})
     for booking in bookings:
         bid = int(booking["id"])
         booking["rooms"] = by_booking.get(bid, [])
         row = totals_by_id.get(bid)
         booking["food_total"] = float(row["food_total"]) if row else 0.0
-        booking["amount_due"] = await _due(
-            db, await _booking_order_ids(db, bid), float(row["amount_due"]) if row else 0.0)
+        booking["amount_due"] = dues[bid]
     return bookings
 
 
@@ -261,7 +267,10 @@ async def booking_totals(db: AsyncSession, booking_id: int) -> Dict[str, float]:
         FROM orders WHERE booking_id = :bid
     """), {"bid": booking_id})).mappings().first()
     food = float(row["food_total"])
-    due = await _due(db, await _booking_order_ids(db, booking_id), float(row["amount_due"]))
+    rid = (await db.execute(
+        text("SELECT restaurant_id FROM room_bookings WHERE id = :id"), {"id": booking_id}
+    )).scalar_one()
+    due = (await _dues(db, rid, {booking_id: float(row["amount_due"])}))[booking_id]
     return {
         "food_total": food,
         "paid_total": max(round(food - due, 2), 0.0),
@@ -290,11 +299,8 @@ async def checkout_alerts(db: AsyncSession, restaurant_id: int) -> List[Dict[str
         GROUP BY rb.id
         ORDER BY rb.check_out_at, rb.id
     """), {"rid": restaurant_id})).mappings().all()
-    dues = {
-        int(row["id"]): await _due(
-            db, await _booking_order_ids(db, int(row["id"])), float(row["amount_due"]))
-        for row in rows
-    }
+    dues = await _dues(
+        db, restaurant_id, {int(row["id"]): float(row["amount_due"]) for row in rows})
     return [
         {
             "id": int(row["id"]),
@@ -368,8 +374,14 @@ async def booking_daily_bills(
             group["paid_total"] += total
         else:
             group["amount_due"] += total
-    for group in groups.values():
-        due = await _due(db, [int(o["id"]) for o in group["orders"]], group["amount_due"])
+    restaurant_id = (await db.execute(
+        text("SELECT restaurant_id FROM room_bookings WHERE id = :id"), {"id": booking_id}
+    )).scalar()
+    dues = await invoicing.amounts_due(
+        db, restaurant_id,
+        {day: [int(o["id"]) for o in group["orders"]] for day, group in groups.items()})
+    for day, group in groups.items():
+        due = group["amount_due"] if dues[day] is None else float(dues[day])
         group["amount_due"] = due
         group["paid_total"] = max(round(group["food_total"] - due, 2), 0.0)
     return [groups[key] for key in sorted(groups)]

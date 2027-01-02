@@ -239,6 +239,10 @@ async def customer_cancel_order_item(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Customer cancels their own item while it is pending or accepted."""
+    inner = sess.verify(body.session_id)
+    known = await repo.get_session_row(db, inner) if inner else None
+    if known:
+        await repo.lock_kitchen(db, known["restaurant_id"])
     row = await resolve_session(body.session_id, db, request)
     item = await repo.get_order_item(db, item_id)
     if item is None:

@@ -76,6 +76,22 @@ async def has_table_access(
     return bool(row)
 
 
+async def active_order_ids_by_table(
+    db: AsyncSession, restaurant_id: int
+) -> Dict[str, List[int]]:
+    """``active_orders_for_table`` ids for every table, in one query."""
+    rows = (await db.execute(
+        text(
+            "SELECT id, table_number FROM orders "
+            "WHERE restaurant_id = :rid AND order_type <> 'room_service' "
+            "AND closed_at IS NULL AND status <> 'cancelled'"
+        ),
+        {"rid": restaurant_id},
+    )).all()
+    result: Dict[str, List[int]] = {}
+    for order_id, table_number in rows:
+        result.setdefault(str(table_number), []).append(int(order_id))
+    return result
 async def list_states(
     db: AsyncSession, restaurant_id: int
 ) -> Dict[str, Dict[str, Any]]:

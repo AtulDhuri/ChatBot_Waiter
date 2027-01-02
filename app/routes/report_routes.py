@@ -13,6 +13,7 @@ from app.config import settings
 from app.db import repository as repo
 from app.routes.deps import get_db, require_staff, tenant_matches
 from app.schemas import ReportResponse
+from app.services import business_day
 from app.services.spreadsheet import csv_safe
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -106,6 +107,10 @@ async def analytics_dashboard(
     return await repo.analytics_dashboard(db, restaurant, date_from, date_to)
 
 
+@router.get("/business-day")
+async def current_business_day(_principal: Dict[str, Any] = Depends(require_staff)):
+    """Today for the dashboard's date buttons; differs from the calendar after midnight."""
+    return {"business_day": business_day.today().isoformat()}
 @router.get("/outlets")
 async def report_outlets(
     db: AsyncSession = Depends(get_db, scope="function"),

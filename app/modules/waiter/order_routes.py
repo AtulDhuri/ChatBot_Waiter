@@ -21,7 +21,7 @@ from app.config import settings
 from app.db import repository as repo
 from app.modules.waiter import repository as waiter_repo
 from app.routes import invoice_routes
-from app.routes.deps import get_db, require_staff
+from app.routes.deps import check_cart_size, get_db, require_staff
 from app.services import (billing, idempotency, invoicing, payments, pricing,
                           receipt_printing, tax_profile)
 from app.services.auth import audit
@@ -337,6 +337,10 @@ async def waiter_bootstrap(
     upi_configured = payments.is_valid_vpa(vpa)
     bills: Dict[str, Dict[str, Any]] = {}
     rules = await tax_profile.rules_for(db, rid)
+    order_ids = await waiter_repo.active_order_ids_by_table(db, rid)
+    dues = await invoicing.amounts_due(
+        db, rid,
+        {key: order_ids.get(_table_parts(key)[0], []) for key in lines_by_table})
     for key, table_lines in lines_by_table.items():
         summary = billing.summarize([
             {
@@ -347,9 +351,7 @@ async def waiter_bootstrap(
         ], rules)
         total = tax_profile.payable(summary["total"], rules)
         # Part payments and earlier collections reduce what is still owed.
-        table_number, _order_type = _table_parts(key)
-        orders = await waiter_repo.active_orders_for_table(db, rid, table_number)
-        due = await invoicing.amount_due(db, rid, [int(o["id"]) for o in orders])
+        due = dues[key]
         paid = 0.0
         if due is not None:
             paid = max(round(total - float(due), 2), 0.0)
@@ -416,6 +418,7 @@ async def waiter_create_order(
             raise HTTPException(status_code=422, detail="Invalid parcel number.")
 
     await _require_table_access(db, principal, table_number, order_type)
+    check_cart_size([item.quantity for item in body.items])
     await repo.lock_table(db, rid, table_number)
     request_key = None
     if body.request_id:
@@ -525,6 +528,7 @@ async def waiter_undo_order(
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
+    await repo.lock_kitchen(db, int(principal["outletId"]))
     order = await repo.get_order(db, order_id)
     if order is None or int(order["restaurant_id"]) != int(principal["outletId"]):
         raise HTTPException(status_code=404, detail="Order not found.")
@@ -553,6 +557,7 @@ async def waiter_mark_served(
     principal: Dict[str, Any] = Depends(require_staff),
 ):
     _require_waiter(principal)
+    await repo.lock_kitchen(db, int(principal["outletId"]))
     item = await repo.get_order_item(db, item_id)
     if item is None or int(item["restaurant_id"]) != int(principal["outletId"]):
         raise HTTPException(status_code=404, detail="Order item not found.")
@@ -584,6 +589,7 @@ async def waiter_undo_served(
     """Undo a just-served item back to ready (waiter toast undo)."""
     _require_waiter(principal)
     rid = int(principal["outletId"])
+    await repo.lock_kitchen(db, rid)
     item = await repo.get_order_item(db, item_id)
     if item is None or int(item["restaurant_id"]) != rid:
         raise HTTPException(status_code=404, detail="Order item not found.")

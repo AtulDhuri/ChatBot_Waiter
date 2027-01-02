@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import repository as repo
 from app.config import settings
 from app.services import login_throttle
-from app.routes.deps import get_db, invalidate_auth_cache, require_staff
+from app.routes.deps import get_db, require_staff
 from app.services import subscription as subscription_service
 from app.services.auth import (
     audit,
@@ -225,7 +225,6 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     cookie_name = auth_cookie_name_for_request(request)
     token = token_from_request(request)
     if token:
-        invalidate_auth_cache(token)
         try:
             payload = decode_token(token)
             await audit(db, "LOGOUT", user_id=payload.get("userId"), tenant_id=payload.get("tenantId"), request=request)
