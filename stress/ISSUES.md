@@ -71,20 +71,21 @@ Tested on a copy of the `dineos` database, including uncommitted changes.
 
 ## Low
 
-- [ ] **L1. Login cookie is not marked secure** because `APP_ENV` is not set, which also turns off the production startup checks.
+- [x] **L1. Login cookie is not marked secure** because `APP_ENV` is not set, which also turns off the production startup checks.
   - Where: `_cookie` in `app/routes/auth_routes.py`, `.env`
-  - Fix: set `APP_ENV=production` once HTTPS is the only staff access and C2 is done
+  - Done: the cookie is marked secure whenever login is over HTTPS. `APP_ENV` not changed
   - Code only
 - [ ] **L2. Some connections fail at 300 simultaneous menu requests.**
   - Fix: retest on the real server setup before changing anything
   - Tested: 12/1500
+  - Retested on this PC: 0-18 of 4500 refused; a larger `--backlog` made no consistent difference. No change made; retest on the real server
 - [x] **L3. A disabled staff account can keep working for up to 30 s** (login cache).
   - Where: `app/routes/deps.py`
   - Fix: clear the cache when an account is disabled
   - Code only
-- [ ] **L4. `/pay/mode` answers for any restaurant without login.**
+- [x] **L4. `/pay/mode` answers for any restaurant without login.**
   - Where: `app/routes/pay_routes.py`
-  - Fix: confirm whether this is intended
+  - Done: `/pay/mode` and `/pay/upi` now need a manager login for that restaurant
   - Code only
 - [x] **L5. Deprecated `datetime.utcnow()`.**
   - Where: `_next_order_no`

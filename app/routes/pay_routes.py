@@ -25,10 +25,22 @@ customer_router = APIRouter(prefix="/pay", tags=["customer-pay"])
 staff_router = APIRouter(prefix="/pay", tags=["staff-pay"])
 
 
+async def _own_restaurant(db: AsyncSession, slug: str, principal: Dict[str, Any]) -> Dict[str, Any]:
+    """The caller's restaurant, for managers and admins only."""
+    if principal.get("role") not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="Manager access required.")
+    rest = await repo.get_restaurant_by_slug(db, slug)
+    if rest is None or not tenant_matches(principal, rest["id"]):
+        raise HTTPException(status_code=403, detail="Outlet is outside your tenant.")
+    return rest
+
+
 @staff_router.get("/upi", response_model=UpiInfo)
-async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None):
+async def get_upi(restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None,
+    _principal: Dict[str, Any] = Depends(require_staff),
+):
     """Return the UPI payee configured for a restaurant (admin convenience)."""
-    rest = await repo.get_restaurant_by_slug(db, restaurant)
+    rest = await _own_restaurant(db, restaurant, _principal)
     vpa, name = await payments.outlet_upi(db, rest)
     vpa, name = vpa or None, name or None
     if response:
@@ -67,9 +79,10 @@ async def set_upi(
 
 @staff_router.get("/mode", response_model=PaymentModeInfo)
 async def get_payment_mode(
-    restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None
+    restaurant: str = "demo", db: AsyncSession = Depends(get_db, scope="function"), response: Response = None,
+    _principal: Dict[str, Any] = Depends(require_staff),
 ):
-    rest = await repo.get_restaurant_by_slug(db, restaurant)
+    rest = await _own_restaurant(db, restaurant, _principal)
     mode = (rest or {}).get("payment_mode") or "prepaid"
     if response:
         response.headers["Cache-Control"] = "private, max-age=30"

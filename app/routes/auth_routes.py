@@ -64,12 +64,14 @@ async def _check_subscription_for_login(db: AsyncSession, tenant_id: int, *, all
         return state
     return subscription_service.ensure_allowed(state)
 
-def _cookie(response: Response, token: str, cookie_name: str | None = None) -> None:
+def _cookie(request: Request, response: Response, token: str, cookie_name: str | None = None) -> None:
     response.set_cookie(
         cookie_name or settings.auth_cookie_name,
         token,
         httponly=True,
-        secure=settings.is_production and settings.auth_cookie_secure,
+        # Always over HTTPS; in production even if a proxy hides the scheme.
+        secure=settings.auth_cookie_secure and (
+            settings.is_production or request.url.scheme == "https"),
         samesite="lax",
         max_age=settings.auth_token_ttl_seconds,
         path="/",
@@ -131,7 +133,7 @@ async def register(body: RegisterIn, request: Request, response: Response, db: A
     # written to the tenants row by get_or_create_restaurant above.
     sub = await subscription_service.get_state(db, rid, use_cache=False)
     token = issue_token(user_id=row[0], tenant_id=rid, outlet_id=rid, role="admin", subscription_status=sub.effective_status, restaurant_slug=body.restaurant)
-    _cookie(response, token)
+    _cookie(request, response, token)
     await audit(db, "USER_CREATED", user_id=row[0], tenant_id=rid, request=request)
     await audit(db, "LOGIN", user_id=row[0], tenant_id=rid, request=request)
     info = sub.to_dict()
@@ -172,7 +174,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: AsyncSe
     subscription = sub.effective_status
     slug = (tenant or {}).get("slug", "")
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=slug)
-    _cookie(response, token)
+    _cookie(request, response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
     if row["role"] == "kitchen":
         landing = "/kitchen-kot.html?r=" + slug
@@ -271,7 +273,7 @@ async def kitchen_login(body: KitchenLoginIn, request: Request, response: Respon
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
     subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role="kitchen", subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
-    _cookie(response, token)
+    _cookie(request, response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request)
     return {"ok": True, "role": "kitchen", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/kitchen-kot.html?r=" + (tenant or {}).get("slug", "")}
 
@@ -288,7 +290,7 @@ async def waiter_login(body: KitchenLoginIn, request: Request, response: Respons
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
     subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role=row["role"], subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
-    _cookie(response, token, cookie_name=waiter_cookie_name())
+    _cookie(request, response, token, cookie_name=waiter_cookie_name())
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": body.portal or "waiter"})
     return {"ok": True, "role": row["role"], "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/waiter.html?r=" + (tenant or {}).get("slug", "")}
 
@@ -305,7 +307,7 @@ async def manager_login(body: LoginIn, request: Request, response: Response, db:
     tenant = await repo.get_restaurant_by_id(db, row["outlet_id"])
     subscription = sub.effective_status
     token = issue_token(user_id=row["id"], tenant_id=row["tenant_id"], outlet_id=row["outlet_id"], role="manager", subscription_status=subscription, restaurant_slug=(tenant or {}).get("slug", ""))
-    _cookie(response, token)
+    _cookie(request, response, token)
     await audit(db, "LOGIN", user_id=row["id"], tenant_id=row["tenant_id"], request=request, detail={"portal": "manager"})
     return {"ok": True, "role": "manager", "subscriptionStatus": subscription, "subscriptionWarning": sub.warning, "redirect": "/manager.html?r=" + (tenant or {}).get("slug", "")}
 
